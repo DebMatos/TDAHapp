@@ -23,25 +23,33 @@ Light text and controls use stronger contrast: action/save use blue-petrol
 use `#596642`; muted text and placeholders use `#756B64`. Dark action/save use
 `#79BCC8`, with selection indicators using `#B9C69B`. Yellow is reserved for
 current time, not selected appearance preferences. Priority has its own
-muted red/ochre/green palette. Category accents, category surfaces and timeline
-segments remain unchanged. No new border, shadow or glow is introduced.
+muted red/ochre/green palette. Category accents and surfaces follow each category's
+stored palette color (see the category palette below); timeline segments remain unchanged. No new border, shadow or glow is introduced.
 
 The light application canvas uses warm stone `#EAE7E1`, with primary surfaces
 at `#F5F2ED`. The active tracking panel uses that warm surface with the existing
 `now` gold as its subtle outline and a low, diffuse shadow derived from the bee
 floating button; its Android elevation is lower than the bee button. The dark
 panel retains its existing surface, neutral border, and shadowless presentation.
-Tracking controls keep their semantic `danger` and `completed` fills. In light
-mode the stop icon uses `onAction` and the pause/play icon uses `text` for the
-stronger contrast on each fill; dark-mode icons retain `text`. Geometry and
-behavior are identical in both themes.
+The panel stays low and quiet: 7 px vertical padding, a 15 px bold title and a 13 px
+meta line. Tracking controls are two 38 px circles with 4 px hit slop (46 px targets):
+stop is a 1 px `danger` ring over a 16% `danger` tint with a small `danger` square, and
+pause/play is a solid `now` fill with an `onNow` glyph. Geometry and behavior are
+identical in both themes.
+
+A 3 px bar along the panel's top edge shows the estimate still left: it starts full and
+shrinks as recorded time grows, clipped by the panel's rounded corners. The fill uses
+`now` while running and `textMuted` while paused, over a `borderSoft` track. Once the
+estimate is used up the bar simply stays empty, with no warning color. Tasks without an
+estimate show no bar. It is exposed as a progress bar with its remaining percentage.
 
 The native splash follows the device theme before JavaScript starts: light mode
 uses the warm-stone canvas with the bee, while dark mode uses the dark canvas
 with the firefly. Both variants retain the same centered scale and geometry.
 
-The active tracking panel shows a timestamp-derived `MM:SS` chronometer, keeping
-total minutes beyond one hour. It recalculates from stored session boundaries and
+The active tracking panel shows the title in bold and, below it, a timestamp-derived
+`MM:SS` chronometer followed by “• previsto 1h 30m” (or “45 min”, “2h”), keeping total
+minutes beyond one hour. It recalculates from stored session boundaries and
 the current instant on every tick; pausing therefore freezes at the persisted end
 timestamp and resuming adds the new live interval. Historical totals and planned
 durations retain their minute-only presentation and rounded calculation.
@@ -80,22 +88,56 @@ Colors come from `src/theme/colors.js`.
 
 ## Components
 
-Category management uses one scrollable screen with quiet surface cards, the existing
-gold `now` token for the single create disclosure, and inline expansion for both create
-and edit. Category identity comes from user-selected color and a thin Ionicons glyph;
-actions remain neutral except the reversible archive action. Favorites expose a visible
-count, native drag ordering, and labelled move-up/move-down alternatives. Archived
-categories stay behind a closed disclosure by default. The same geometry and hierarchy
-are retained across themes; only canonical theme surfaces, borders and text roles change.
+User category colors come from one muted, earthy palette in `config/categories.js`:
+Terracota, Coral, Rosa velho, Ameixa, Caramelo, Mostarda, Pedra, Oliva, Verde, Musgo,
+Petróleo, Azul, Índigo and Lavanda. New tones stay in the same family (moderate
+saturation, mid lightness) and every tone reaches at least 3:1 against the light
+`surface`. Categories store the light value; the dark theme always draws its lighter
+partner from the same table. The stored color is the only source of a category's
+appearance — system categories included, whose defaults are palette tones — so changing
+it updates the glyph in the category list, the task forms and the timeline cards at
+once. Card surfaces are derived from that color (8% alpha in light, 14% in dark); the
+`colors.categories` tokens remain only as the inbox fallback.
 
-Settings groups notification controls on the existing surface. The numeric lead
-and its inline unit selector share one soft surface, with small shortcuts beneath.
-Selection uses the active theme's selection tokens; in light mode the selected unit
-uses the filled selection treatment while dark mode retains the softer selection
-surface. The native notification switch maps both track states and its thumb to
-theme tokens, using `selection` on the active thumb and `selectionSoft` on its
-track. A valid edit saves on completion, and operating-system authorization has
-its own compact inline recovery action.
+Category management uses one scrollable screen on the `background` canvas, under the
+same centered 18 px header as Notificações (`surface`, 1 px `borderSoft` edge), with a
+44 px “+” at its end to create. Sections are “Favoritas” with an n/5 counter and a
+one-line hint (“Aparecem primeiro ao criar tarefas. As outras ficam em “…”.”), then
+“Outras”, then a closed “Arquivadas (n)” disclosure. Rows are borderless 52 px `surface`
+rows: a star toggle, the category glyph in its color with its name, and — for favorites —
+a reorder handle. The star saves immediately; it is filled in `selectionIndicator` for
+favorites and outlined in `textMuted` otherwise, never yellow. With five favorites the
+empty stars are disabled and the hint says to remove one first. Favorites reorder by
+dragging the handle (native drag list); screen readers get move-up/move-down
+accessibility actions on the handle instead of visible buttons. Archived rows are muted
+and end with a direct “Restaurar” text action. Success has no message — the list itself
+changes; only failures show an inline `danger` line.
+
+Tapping a row (or “+”) opens `CategorySheet`, which uses the task-sheet language: shared
+surface, handle (drag down to close), a plain 20 px bold name field preceded by the
+chosen glyph in the chosen color, a palette of fourteen 32 px swatches in 44 px rings —
+two even rows of seven, warm tones then cool tones (the selected ring in `text`; each
+color has a spoken name, never a hex value), and the 24
+glyphs in one soft grid where the selected glyph is lifted and drawn in the chosen
+color. There is no icon search. The footer holds a neutral “Arquivar” (or “Restaurar”)
+text action on the left — archiving is reversible, so it never uses `danger` — and the
+shared 44 px ↑ submit on the right, disabled without a name. The same geometry and
+hierarchy are retained across themes.
+
+The Notificações screen (drawer item “Notificações”) asks one question at a time to
+keep cognitive load low. It shares the timeline's `surface` canvas, with a centered
+18 px title between fixed 44 px header actions and a 1 px `borderSoft` bottom edge;
+it has no cards, icon bubbles, section labels or summary text. One switch row,
+“Avisar antes das tarefas”, comes first. Only while it is on does “Quanto tempo
+antes?” show a vertical radio list: 5 minutos, 15 minutos, 30 minutos, 1 hora and
+“Outro…”. A preset saves on a single tap. “Outro…” saves nothing by itself and reveals
+the numeric lead with its inline Minutos/Horas/Dias selector on one soft surface;
+a saved non-preset lead opens it directly. Radio marks use `selectionIndicator`
+and selected labels `selectionText`. In light mode the selected unit uses the filled
+selection treatment while dark mode retains the softer selection surface. The switch
+uses `selection` on the active thumb and `selectionSoft` on its track. A valid custom
+edit saves on completion. Operating-system authorization problems appear as one short
+line under the switch with its own inline recovery action.
 
 Authentication uses one quiet, centered surface in both themes. The current theme's
 mascot sits beside the My Time wordmark and the line “O teu dia, ao teu ritmo.” above
@@ -147,7 +189,9 @@ and fields, and explicit disabled/busy semantics. Small form controls use at lea
 disabled while saving or deleting so later edits cannot be silently discarded.
 The existing modal dismissal and drag gestures are unchanged. Failed writes leave
 the draft open; error banners remain owned by the parent. Delete has its own busy
-state and cannot run alongside save. No new confirmation or navigation is added.
+state and cannot run alongside save. Delete is confirmed once inside the header
+menu (“Apagar esta tarefa?” with Cancelar/Apagar); no other confirmation or
+navigation is added.
 
 Task cards keep their category accent in every status and zoom variant. Completed
 and abandoned cards retain neutral surfaces and their existing text/status marks.
@@ -183,9 +227,8 @@ Task sheets share presentation through `theme/styles/taskSheets.styles.js`:
 surface, backdrop, top corners (22 px), handle (42 × 4), content inset (18 px), and
 44-pixel buttons.
 Their scoped `colors.taskSheet` tokens keep the dark backdrop black at 48%,
-sheet surface `#302E2B`, and Quick Create chips `#252421` with a 1 px
-`#34322F` outline. Picker surfaces and backdrops use the same sheet tokens;
-picker layout stays unchanged. Text fields have no borders. The circular Quick
+sheet surface `#302E2B`, and chip surfaces `#252421` with a 1 px `#34322F` outline
+for floating menus. Picker surfaces and backdrops use the same sheet tokens. Text fields have no borders. The circular Quick
 Create action retains its existing ring and geometry, uses an upward arrow,
 and has no elevation or shadow. The Home bee button keeps its existing style.
 Both sheets use the shared `actionButton` presentation with a yellow ring in
@@ -203,32 +246,74 @@ alone captures touch immediately: the active handle widens and uses selection
 text color. Up grows the sheet with the finger, then animates to Details height;
 down closes, and short/cancelled drags spring back. The responder remains stable
 across draft and active-state renders. Tapping the labelled handle provides an
-accessible expansion alternative. Quick Create's submit is a fixed 44-pixel right
-arrow beside the horizontally scrolling options; it keeps its accessible create
-label and disabled/busy states. Expansion reuses the Quick Create native modal
+accessible expansion alternative. Quick Create's submit is a fixed 44-pixel upward
+arrow on its own right-aligned row below the line and any open editor, like the
+Details footer. It is always visible and keeps its accessible create label; without a
+title it stays in place, disabled at 60% opacity with a `textFaint` glyph. Expansion reuses the Quick Create native modal
 with embedded Details instead of cross-fading two windows. Direct task editing
 keeps its existing standalone modal and gestures. Embedded create details does
-not automatically reopen the keyboard after the drag. Fields and horizontal options
+not automatically reopen the keyboard after the drag. Fields and line items
 do not own the sheet gesture. Details keeps its existing expansion/close behavior.
 
-Quick Create exposes its date and start time as separate compact controls. They open
-the existing inline calendar and time picker without expanding the sheet, updating
-the same draft later transferred to Details. A touch on the timeline rounds only the
+Quick Create is a capture-first mini Details: a plain 20 px title field without a box,
+and no description field (notes live in Details). Below it, the same plain schedule
+line as Details — date in `selection`, start time, duration, then the category glyph as
+a 44 px icon item — fits on one line without wrapping or scrolling. Priority is not part
+of Quick Create (new tasks start without one) and is set in Details. An open item gets a `selectionSoft` background and `selectionText`. Tapping an
+item opens its editor directly below the line, one at a time, inside the sheet and
+without stacked picker modals: the inline calendar, the inline time picker, and the
+shared segmented bars for duration (15 min, 30 min, 45 min, 1 h, 2 h and “…” for the
+minute field) and category. In Quick Create and Details the category bar shows the
+favorites as glyphs plus a final “…” segment (hidden when there are no other active
+categories); it reveals the remaining categories as a vertical list in the same soft
+surface. A chosen non-favorite replaces “…” with its own lifted glyph and name. Choices dismiss the keyboard; the time picker
+keeps its own inputs. Editors update the same draft later transferred to Details.
+In Details, a task without priority shows an outline flag in `textMuted`; set
+priorities use a filled flag in their priority color. A touch on the timeline rounds only the
 initial start time to the nearest 30 minutes; the picker retains minute precision.
 The initial civil date comes from the selected timeline slot, including slots after
 midnight. Save and expand carry the chosen civil date and time explicitly. Expansion
-preserves raw title/notes and never persists a task. Shared date-input helpers
+preserves the raw title and never persists a task. Shared date-input helpers
 interpret stored dates without UTC conversion.
 
 Task Details keeps its title fixed and its date/time/duration in a compact
 horizontal line. Only one inline editor is open at a time. Text editors close on
 blur or switching fields; selectors close on selection. Notes keep multiline input.
-The sheet save action still owns persistence. Postponement actions share a compact horizontal bar,
-including the existing Tomorrow shortcut. Read rows have no added surfaces or
-borders, and category, priority and status colors retain their semantic roles.
+The sheet save action owns persistence of field edits. Read rows have no added
+surfaces or borders, and category and priority colors retain their semantic roles.
 
-Task copying is a quiet header utility in edit details: a borderless 44 px touch
-target contains only the thin copy glyph and briefly swaps it for a checkmark.
+Every choice and action inside Task Details uses one segmented-bar language: a
+48 px bar with 4 px padding and 16 px radius on `surfaceMuted` (light) or
+`taskSheet.chipBackground` (dark), without per-button outlines, holding 40 px segments
+with 13 px labels in `textSecondary`. Only one segment is lifted: the selected or primary
+one uses `taskSheet.surface` with a very low shadow in light and `surfaceMuted` in dark,
+with bold `selectionText`. Category and priority bars keep their own colors on the lifted
+segment and show only icons elsewhere. Disabled segments use 50% opacity.
+
+Edit details put the frequent decisions directly under the schedule line and its inline
+editors, to keep cognitive load low. A pending task's bar reads Iniciar/Continuar — or Pausar while
+its session runs — (lifted, when tracking is available), Concluir and Adiar. Pausar
+closes the active session without changing the task; Concluir also finishes tracking. Concluir and each
+postponement save the whole current draft in one tap; the parent closes the sheet on
+success and a failure keeps the draft open. Adiar swaps the same bar in place for a back
+chevron (fixed 40 px) and four equal options — +15 min, +30 min, +1 h and Amanhã — relative to the last committed
+schedule (the opened task or a manual date/time edit), so nothing below moves. Quick
+actions are disabled while the draft cannot be saved. There is no status selector:
+completed and abandoned tasks have no action bar. Their state is a plain read row (muted
+icon and `textSecondary` label, no surface) with a quiet, borderless “Reabrir” text action
+in `selectionText` at its end that saves the task as pending. Create details show no quick actions or menu.
+
+Start, end and duration all remain editable, because sometimes the end time is known and
+sometimes the duration is. Duration opens a bar of presets — 15 min, 30 min, 45 min, 1 h,
+2 h — and “…”, which alone reveals the minute field; a non-preset duration opens with that
+field shown. Presets close the editor; the field closes on blur or submit.
+
+Rare and destructive actions live behind a borderless 44 px `ellipsis-horizontal`
+header button in edit details. Its compact menu sits below the title, aligned right,
+on the Quick Create chip surface with the restrained light-theme shadow (flat in dark),
+and closes on selection or outside touch. It holds Copiar tarefa, Abandonar tarefa
+(pending tasks only) and Apagar tarefa in `danger`. After copying, the header glyph
+briefly swaps to a checkmark.
 Copying never opens a banner or toast. A long press on an empty timeline slot with
 a copied task opens a compact, non-modal contextual bar aligned with the task-card
 column at that slot. Cancel, Paste and New task share the existing timeline surface;
@@ -238,7 +323,7 @@ surfaces; dark remains flat. The bar clamps to the timeline viewport and closes 
 selection or outside touch without dimming or hiding the timeline.
 
 Details date editing uses `InlineDatePicker` inside the form scroll, immediately
-after the date/time/duration line and before category, without a second modal or native dialog. It has a Monday-first calendar,
+after the date/time/duration line and before the quick actions and category, without a second modal or native dialog. It has a Monday-first calendar,
 Portuguese month/year heading, month navigation, and no past/future date limit.
 Selection uses `selectionSoft`/`selectionText`, never yellow. The calendar has no
 separate surface, border, height cap or internal scroll. Opening expands the sheet
@@ -262,7 +347,7 @@ transferred minute prefix. A valid time closes the picker immediately. No numeri
 input is placed in the header. Its compact “Agora” shortcut uses the floating mascot
 language, copies the device's current hours and minutes into the shared draft, and
 closes the picker through the normal valid-time path without saving the task. Quick
-Create marks its time pill with a selection-colored hairline while this picker is open.
+Create marks its time item with the open line-item treatment while this picker is open.
 Formatting and validation live in `utils/time.js` and are shared with Details.
 Incomplete/invalid typing stays local to the picker. Completing a valid HH:MM
 automatically updates the task draft and both wheels, ends numeric editing and
@@ -290,9 +375,9 @@ keyboard submit can explicitly complete a short valid input.
 
 Task execution uses one borderless section after the task properties, separated by
 a hairline. Every edited task shows a clock row with the dynamically summed recorded
-time and a chevron to the read-only session history. Pending tasks add a second,
-equally aligned play row: “Iniciar” without sessions, “Continuar” with history, or
-“Em execução” while active. Completed tasks omit execution actions and show only a
+time and a chevron to the read-only session history. Starting or continuing lives in
+the quick actions row: “Iniciar” without sessions, “Continuar” with history, or
+“Pausar” while active. Completed tasks omit execution actions and show only a
 neutral natural-language comparison below the recorded total. The section never
 repeats planned duration and uses no status color, card background or outline.
 

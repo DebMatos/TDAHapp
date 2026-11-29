@@ -2,7 +2,7 @@ import { normalizeCategory, normalizeCategories } from '../config/categories';
 import { loadCategoryState, saveCategoryState } from '../repositories/localCategoryRepository';
 import { loadRemoteCategories, upsertRemoteCategories } from '../repositories/supabaseCategoryRepository';
 let userId = null, revision = 0, online = false, sessionReady = false;
-let writeQueue = Promise.resolve(), syncPromise = null;
+let writeQueue = Promise.resolve(), syncPromise = null, syncController = null;
 const listeners = new Set();
 const owner = () => {
   if (!userId) throw new Error('É necessária uma conta para aceder às categorias.');
@@ -18,12 +18,16 @@ const notify = categories => listeners.forEach(listener => listener(categories))
 const operation = category => ({ id: `category-op-${Date.now()}-${Math.random().toString(36).slice(2)}`, category });
 export const setCategoryRepositoryUser = next => {
   const value = typeof next === 'string' && next ? next : null;
-  if (value !== userId) { userId = value; revision += 1; }
+  if (value !== userId) {
+    syncController?.abort('user');
+    userId = value; revision += 1;
+  }
 };
 export const setCategorySyncState = ({ isOnline, isSessionReady }) => {
   const wasReady = online && sessionReady;
   if (typeof isOnline === 'boolean') online = isOnline;
   if (typeof isSessionReady === 'boolean') sessionReady = isSessionReady;
+  if (!online || !sessionReady) syncController?.abort('unavailable');
   if (!wasReady && online && sessionReady) void syncCategories();
 };
 export const subscribeCategories = listener => { listeners.add(listener); return () => listeners.delete(listener); };
@@ -64,20 +68,33 @@ export const syncCategories = () => {
   if (!online || !sessionReady || !userId) return Promise.resolve();
   if (syncPromise) return syncPromise;
   const current = owner();
+  const controller = new AbortController();
+  syncController = controller;
+  const remoteStep = async (stage, run) => {
+    try {
+      return await run(controller.signal);
+    } catch (error) {
+      if (error && typeof error === 'object' && !error.syncStage) error.syncStage = stage;
+      throw error;
+    }
+  };
   syncPromise = enqueue(async () => {
     let state = await loadCategoryState(current.userId); assertOwner(current);
     if (state.pendingOps.length > 0) {
       const pendingIds = new Set(state.pendingOps.map(item => item.id));
       const latestByCategory = new Map(state.pendingOps.map(item => [item.category.id, item.category]));
-      await upsertRemoteCategories(current.userId, [...latestByCategory.values()]); assertOwner(current);
+      await remoteStep('envio de alterações', signal =>
+        upsertRemoteCategories(current.userId, [...latestByCategory.values()], signal)); assertOwner(current);
       state = await saveCategoryState(current.userId, {
         ...state,
         pendingOps: state.pendingOps.filter(item => !pendingIds.has(item.id)),
       });
     }
-    const remote = await loadRemoteCategories(current.userId); assertOwner(current);
+    const remote = await remoteStep('leitura remota', signal =>
+      loadRemoteCategories(current.userId, signal)); assertOwner(current);
     if (remote.length === 0) {
-      await upsertRemoteCategories(current.userId, state.categories); assertOwner(current);
+      await remoteStep('inicialização remota', signal =>
+        upsertRemoteCategories(current.userId, state.categories, signal)); assertOwner(current);
       return state;
     }
     const pendingIds = new Set(state.pendingOps.map(item => item.category.id));
@@ -88,6 +105,13 @@ export const syncCategories = () => {
     });
     const saved = await saveCategoryState(current.userId, { ...state, categories: normalizeCategories([...merged.values()]) });
     notify(saved.categories); return saved;
-  }).catch(error => { console.warn('[Categories] Sincronização adiada:', error); }).finally(() => { syncPromise = null; });
+  }).catch(error => {
+    if (error?.code !== 'SYNC_CANCELLED') {
+      console.warn(`[Categories] Sincronização adiada (${error?.syncStage ?? 'preparação'}):`, error);
+    }
+  }).finally(() => {
+    if (syncController === controller) syncController = null;
+    syncPromise = null;
+  });
   return syncPromise;
 };

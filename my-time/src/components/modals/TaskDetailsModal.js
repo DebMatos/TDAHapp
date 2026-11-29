@@ -26,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCategories } from '../../data/CategoryContext';
 import { useTheme } from '../../theme/ThemeContext';
 import {
+  createSegmentStyles,
   createTaskSheetStyles,
   TASK_DETAILS_HEIGHT_RATIO,
 } from '../../theme/styles/taskSheets.styles';
@@ -50,40 +51,17 @@ const NORMAL_SHEET_HEIGHT = Math.round(SCREEN_HEIGHT * TASK_DETAILS_HEIGHT_RATIO
 
 const MIN_SHEET_HEIGHT = 260;
 
-const DURATION_PRESETS = [15, 30, 60];
+const DURATION_PRESETS = [15, 30, 45, 60, 120];
 
+// Each option saves immediately, relative to the last committed schedule.
 const POSTPONE_OPTIONS = [
-  {
-    id: '15',
-    label: '+15 min',
-    minutes: 15,
-  },
-  {
-    id: '30',
-    label: '+30 min',
-    minutes: 30,
-  },
-  {
-    id: '60',
-    label: '+1 h',
-    minutes: 60,
-  },
+  { id: '15', label: '+15 min', minutes: 15 },
+  { id: '30', label: '+30 min', minutes: 30 },
+  { id: '60', label: '+1 h', minutes: 60 },
+  { id: 'tomorrow', label: 'Amanhã', days: 1 },
 ];
 
-const STATUS_OPTIONS = [
-  {
-    id: 'pending',
-    label: 'Pendente',
-  },
-  {
-    id: 'completed',
-    label: 'Concluída',
-  },
-  {
-    id: 'abandoned',
-    label: 'Abandonada',
-  },
-];
+const STATUS_LABELS = { completed: 'Concluída', abandoned: 'Abandonada' };
 
 const getPriorityOptions = (colors) => [
   {
@@ -95,19 +73,19 @@ const getPriorityOptions = (colors) => [
   {
     id: 'low',
     label: 'Baixa',
-    icon: 'flag-outline',
+    icon: 'flag',
     color: colors.priority.low,
   },
   {
     id: 'medium',
     label: 'Média',
-    icon: 'flag-outline',
+    icon: 'flag',
     color: colors.priority.medium,
   },
   {
     id: 'high',
     label: 'Alta',
-    icon: 'flag-outline',
+    icon: 'flag',
     color: colors.priority.high,
   },
 ];
@@ -175,24 +153,6 @@ const formatDuration = (minutes) => {
 ------------------------------------------------------- */
 
 /* -------------------------------------------------------
-   STATUS ICON
-------------------------------------------------------- */
-
-function StatusIcon({ type, selected }) {
-  const { colors, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
-  const iconColor = selected ? colors.selectionText : colors.textMuted;
-
-  return (
-    <View style={[styles.statusIconSquare, selected && styles.statusIconSquareSelected]}>
-      {type === 'completed' && <Ionicons name="checkmark" size={15} color={iconColor} />}
-
-      {type === 'abandoned' && <Ionicons name="close" size={15} color={iconColor} />}
-    </View>
-  );
-}
-
-/* -------------------------------------------------------
    COMPONENT
 ------------------------------------------------------- */
 
@@ -208,15 +168,16 @@ export default function TaskDetailsModal({
   onDelete,
   onCopy,
   onStartTracking,
+  onPauseTracking,
   onOpenSessionHistory,
   isTracking = false,
   trackingBusy = false,
   trackedDurationMs = null,
 }) {
   const { colors, isDark } = useTheme();
-  const { favoriteCategories: categoryOptions, resolveCategory } = useCategories();
+  const { favoriteCategories: categoryOptions, otherCategories = [], resolveCategory } = useCategories();
   const buttonStyles = getFloatingButtonStyles(isDark);
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const insets = useSafeAreaInsets();
   const EXPANDED_SHEET_HEIGHT = Math.max(MIN_SHEET_HEIGHT, SCREEN_HEIGHT - insets.top);
   const priorityOptions = useMemo(() => getPriorityOptions(colors), [colors]);
@@ -231,6 +192,7 @@ export default function TaskDetailsModal({
   useEffect(() => () => clearTimeout(copyFeedbackTimer.current), []);
   useEffect(() => {
     setCopyConfirmed(false);
+    setPanel(null);
     clearTimeout(copyFeedbackTimer.current);
   }, [visible, initialValues?.id]);
 
@@ -251,7 +213,15 @@ export default function TaskDetailsModal({
 
   const [customDuration, setCustomDuration] = useState('');
 
-  const [postponeSelection, setPostponeSelection] = useState(null);
+  const [customDurationOpen, setCustomDurationOpen] = useState(false);
+
+  // “…” in the category bar reveals the non-favorite categories.
+  const [otherCategoriesOpen, setOtherCategoriesOpen] = useState(false);
+
+  // Secondary surfaces: 'postpone' options, the header 'menu' or its 'confirmDelete' step.
+  const [panel, setPanel] = useState(null);
+
+  const [menuTop, setMenuTop] = useState(0);
 
   const [categoryId, setCategoryId] = useState('inbox');
 
@@ -302,6 +272,7 @@ export default function TaskDetailsModal({
 
   const dragStartHeightRef = useRef(NORMAL_SHEET_HEIGHT);
   const selectedCategory = useMemo(() => resolveCategory(categoryId), [categoryId, resolveCategory]);
+  const otherSelected = !categoryOptions.some((item) => item.id === categoryId);
 
   const currentSnapshot = useMemo(
     () =>
@@ -566,8 +537,6 @@ export default function TaskDetailsModal({
       return;
     }
 
-    setPostponeSelection(null);
-
     setIsExpanded(true);
 
     setKeyboardHeight(0);
@@ -653,8 +622,6 @@ export default function TaskDetailsModal({
 
     setNotes(initialNotes);
 
-    setPostponeSelection(null);
-
     setPriority(initialPriority);
 
     if (DURATION_PRESETS.includes(initialDuration)) {
@@ -703,8 +670,6 @@ export default function TaskDetailsModal({
 
         startTime: nextStart,
       };
-
-      setPostponeSelection(null);
     }
   };
 
@@ -787,6 +752,8 @@ export default function TaskDetailsModal({
   const handlePresetDuration = (preset) => {
     setCustomDuration('');
 
+    setCustomDurationOpen(false);
+
     updateDuration(preset);
 
     setActiveField(null);
@@ -810,83 +777,12 @@ export default function TaskDetailsModal({
      POSTPONE
   ------------------------------------------------------- */
 
-  const restoreScheduleBase = () => {
-    const base = scheduleBaseRef.current;
-
-    const baseStart = parseTime(base.startTime);
-
-    setDateValue(base.date);
-
-    setStartTime(base.startTime);
-
-    setEndTime(formatTime(baseStart + duration));
-
-    setPostponeSelection(null);
-  };
-
-  const selectPostponeMinutes = (option) => {
-    setActiveField(null);
-
-    Keyboard.dismiss();
-
-    if (postponeSelection === option.id) {
-      restoreScheduleBase();
-
-      return;
-    }
-
-    const base = scheduleBaseRef.current;
-
-    if (!isValidDateInput(base.date) || !isValidTime(base.startTime)) {
-      return;
-    }
-
-    const { date, startMinutes: nextStart } = postponeSchedule(base.date, base.startTime, option.minutes);
-
-    setDateValue(date);
-
-    setStartTime(formatTime(nextStart));
-
-    setEndTime(formatTime(nextStart + duration));
-
-    setPostponeSelection(option.id);
-  };
-
-  const selectPostponeTomorrow = () => {
-    setActiveField(null);
-
-    Keyboard.dismiss();
-
-    const id = 'tomorrow';
-
-    if (postponeSelection === id) {
-      restoreScheduleBase();
-
-      return;
-    }
-
-    const base = scheduleBaseRef.current;
-
-    if (!isValidDateInput(base.date) || !isValidTime(base.startTime)) {
-      return;
-    }
-
-    const baseStart = parseTime(base.startTime);
-
-    setDateValue(addDaysToDateInput(base.date, 1));
-
-    setStartTime(base.startTime);
-
-    setEndTime(formatTime(baseStart + duration));
-
-    setPostponeSelection(id);
-  };
-
   /* -------------------------------------------------------
      SAVE
   ------------------------------------------------------- */
 
-  const handleSave = async () => {
+  // Saves the whole draft; quick actions pass the fields they change.
+  const handleSave = async (overrides = {}) => {
     if (!canSave || isBusy) {
       return;
     }
@@ -906,6 +802,7 @@ export default function TaskDetailsModal({
         repeat,
         status,
         priority,
+        ...overrides,
       });
 
       setSavedSnapshot(currentSnapshot);
@@ -914,6 +811,32 @@ export default function TaskDetailsModal({
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const setTaskStatus = (nextStatus) => {
+    setPanel(null);
+    closeInlineEditor();
+    return handleSave({ status: nextStatus });
+  };
+
+  const postponeTask = (option) => {
+    const base = scheduleBaseRef.current;
+
+    if (!isValidDateInput(base.date) || !isValidTime(base.startTime)) {
+      return undefined;
+    }
+
+    const next = option.days
+      ? { date: addDaysToDateInput(base.date, option.days), startMinutes: parseTime(base.startTime) }
+      : postponeSchedule(base.date, base.startTime, option.minutes);
+
+    setPanel(null);
+    closeInlineEditor();
+
+    return handleSave({
+      date: dateInputToStorageDate(next.date),
+      startTime: formatTime(next.startMinutes),
+    });
   };
 
   const handleDelete = async () => {
@@ -930,6 +853,7 @@ export default function TaskDetailsModal({
 
   const handleCopy = () => {
     if (isBusy || !onCopy) return;
+    setPanel(null);
     onCopy();
     setCopyConfirmed(true);
     clearTimeout(copyFeedbackTimer.current);
@@ -939,11 +863,16 @@ export default function TaskDetailsModal({
 
   const closeInlineEditor = () => {
     setActiveField(null);
+    setCustomDurationOpen(false);
+    setOtherCategoriesOpen(false);
     Keyboard.dismiss();
   };
 
   const openInlineEditor = (field) => {
     Keyboard.dismiss();
+    setPanel(null);
+    setCustomDurationOpen(false);
+    setOtherCategoriesOpen(false);
     setActiveField(field);
     if (['date', 'startTime', 'endTime'].includes(field)) {
       // Let the keyboard's hide event own geometry until it has gone away.
@@ -1030,58 +959,50 @@ export default function TaskDetailsModal({
       </TouchableOpacity>
     );
 
+    const customSelected = customDurationOpen || !DURATION_PRESETS.includes(duration);
+
     const renderDurationOptions = () => (
-        <View style={styles.inlineDurationEditor}>
-          {DURATION_PRESETS.map((preset) => {
-            const selected = duration === preset && customDuration === '';
-
-            return (
-              <TouchableOpacity
-                disabled={isBusy}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: isBusy, selected: selected }}
-                key={preset}
-                style={[
-                  styles.inlineDurationPreset,
-
-                  selected && styles.inlineDurationPresetSelected,
-                ]}
-                activeOpacity={0.7}
-                onPress={() => handlePresetDuration(preset)}
-              >
-                <Text
-                  style={[
-                    styles.inlineDurationPresetText,
-
-                    selected && styles.inlineDurationPresetTextSelected,
-                  ]}
-                >
-                  {preset === 60 ? '1 h' : `${preset} min`}
-                </Text>
-              </TouchableOpacity>
-            );
+      <View style={styles.editorArea}>
+        <View style={styles.bar}>
+          {DURATION_PRESETS.map((preset) => segment({
+            key: String(preset),
+            label: preset === 120 ? '2 h' : preset === 60 ? '1 h' : `${preset} min`,
+            selected: !customSelected && duration === preset,
+            grow: true,
+            onPress: () => handlePresetDuration(preset),
+          }))}
+          {segment({
+            key: 'custom',
+            label: '…',
+            accessibilityLabel: 'Outra duração',
+            selected: customSelected,
+            onPress: () => {
+              setCustomDuration(String(duration));
+              setCustomDurationOpen(true);
+            },
           })}
-
-          <View style={styles.inlineCustomDuration}>
+        </View>
+        {customSelected && (
+          <View style={styles.customDuration}>
             <TextInput
               editable={!isBusy}
               accessibilityLabel="Duração em minutos"
-              style={styles.inlineCustomDurationInput}
+              style={styles.customDurationInput}
               value={customDuration}
               onBlur={() => setActiveField((field) => (field === 'duration' ? null : field))}
               onChangeText={handleCustomDuration}
               keyboardType="number-pad"
               maxLength={4}
+              autoFocus={customDurationOpen}
               placeholder="45"
               placeholderTextColor={colors.textFaint}
               onSubmitEditing={confirmInlineEditor}
             />
-
-            <Text style={styles.inlineCustomDurationUnit}>min</Text>
+            <Text style={styles.customDurationUnit}>min</Text>
           </View>
-        </View>
-      );
-
+        )}
+      </View>
+    );
 
 
     return (
@@ -1103,10 +1024,155 @@ export default function TaskDetailsModal({
             </View>
           ))}
         </ScrollView>
-        {activeField === 'duration' && (
-          <View style={styles.durationOptionsRow}>{renderDurationOptions()}</View>
-        )}
+        {activeField === 'duration' && renderDurationOptions()}
       </>
+    );
+  };
+
+  const menuOpen = panel === 'menu';
+  const confirmingDelete = panel === 'confirmDelete';
+  const menuItems = [
+    onCopy && { label: 'Copiar tarefa', icon: 'copy-outline', onPress: handleCopy },
+    status === 'pending' && { label: 'Abandonar tarefa', icon: 'close-circle-outline', onPress: () => setTaskStatus('abandoned') },
+    onDelete && { label: 'Apagar tarefa', icon: 'trash-outline', danger: true, onPress: () => setPanel('confirmDelete') },
+  ].filter(Boolean);
+  const hasMenu = isEdit && menuItems.length > 0;
+
+  // One segmented-bar language for every choice and action in the sheet.
+  const segment = ({
+    key, label, accessibilityLabel, icon, iconColor, textColor, onPress,
+    disabled = isBusy, selected = false, grow = false, compact = false, expanded, iconSize = 17,
+  }) => (
+    <TouchableOpacity
+      key={key ?? label}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled, selected, ...(expanded !== undefined && { expanded }) }}
+      style={[
+        styles.segment,
+        grow && styles.segmentGrow,
+        compact && styles.segmentCompact,
+        selected && styles.segmentSelected,
+        disabled && styles.segmentDisabled,
+      ]}
+      activeOpacity={0.7}
+      onPress={onPress}
+    >
+      {icon && (
+        <Ionicons
+          name={icon}
+          size={iconSize}
+          color={iconColor ?? (selected ? colors.selectionText : colors.textSecondary)}
+        />
+      )}
+      {!!label && (
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.segmentText,
+            selected && styles.segmentTextSelected,
+            textColor && { color: textColor },
+          ]}
+        >
+          {label}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
+
+  const renderActions = () => {
+    if (status !== 'pending') {
+      // A state, not an action: a plain read row with one quiet way back.
+      const reopenDisabled = !canSave || isBusy;
+      return (
+        <View style={styles.statusRow}>
+          <Ionicons
+            name={status === 'completed' ? 'checkmark-circle-outline' : 'close-circle-outline'}
+            size={18}
+            color={colors.textMuted}
+          />
+          <Text style={styles.statusText}>{STATUS_LABELS[status]}</Text>
+          <TouchableOpacity
+            disabled={reopenDisabled}
+            accessibilityRole="button"
+            accessibilityLabel="Reabrir tarefa"
+            accessibilityState={{ disabled: reopenDisabled }}
+            style={[styles.reopenButton, reopenDisabled && styles.segmentDisabled]}
+            activeOpacity={0.7}
+            onPress={() => setTaskStatus('pending')}
+          >
+            <Ionicons name="arrow-undo-outline" size={16} color={colors.selectionText} />
+            <Text style={styles.reopenText}>Reabrir</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    if (panel === 'postpone') {
+      return (
+        <View style={[styles.bar, styles.actionsBar]}>
+          {segment({
+            key: 'back',
+            accessibilityLabel: 'Voltar às ações',
+            icon: 'chevron-back',
+            compact: true,
+            expanded: true,
+            onPress: () => setPanel(null),
+          })}
+          {POSTPONE_OPTIONS.map((option) => segment({
+            key: option.id,
+            label: option.label,
+            accessibilityLabel: `Adiar ${option.label}`,
+            onPress: () => postponeTask(option),
+          }))}
+        </View>
+      );
+    }
+
+    const canPause = isTracking && Boolean(onPauseTracking);
+    const startLabel = isTracking
+      ? canPause ? 'Pausar' : 'Em execução'
+      : trackingBusy
+        ? trackedMinutes !== null ? 'A continuar…' : 'A iniciar…'
+        : trackedMinutes !== null ? 'Continuar' : 'Iniciar';
+
+    return (
+      <View style={[styles.bar, styles.actionsBar]}>
+        {onStartTracking && segment({
+          label: startLabel,
+          accessibilityLabel: canPause
+            ? 'Pausar tarefa'
+            : isTracking
+              ? 'Tarefa em execução'
+              : trackedMinutes !== null ? 'Continuar tarefa' : 'Iniciar tarefa',
+          icon: canPause ? 'pause' : isTracking ? 'time-outline' : 'play',
+          selected: true,
+          grow: true,
+          disabled: isBusy || trackingBusy || (isTracking && !canPause),
+          onPress: canPause ? onPauseTracking : onStartTracking,
+        })}
+        {segment({
+          label: 'Concluir',
+          accessibilityLabel: 'Concluir tarefa',
+          icon: 'checkmark',
+          grow: true,
+          disabled: !canSave || isBusy,
+          onPress: () => setTaskStatus('completed'),
+        })}
+        {segment({
+          label: 'Adiar',
+          accessibilityLabel: 'Adiar tarefa',
+          icon: 'play-skip-forward-outline',
+          grow: true,
+          disabled: !canSave || isBusy,
+          expanded: false,
+          onPress: () => {
+            closeInlineEditor();
+            setPanel('postpone');
+          },
+        })}
+      </View>
     );
   };
 
@@ -1139,7 +1205,10 @@ export default function TaskDetailsModal({
 
             {/* TITLE */}
 
-            <View style={[styles.titleRow, styles.stickyTitle]}>
+            <View
+              style={[styles.titleRow, styles.stickyTitle]}
+              onLayout={({ nativeEvent }) => setMenuTop(nativeEvent.layout.y + nativeEvent.layout.height)}
+            >
               <Ionicons
                 name={selectedCategory.icon}
                 size={24}
@@ -1186,19 +1255,22 @@ export default function TaskDetailsModal({
                   </Text>
                 </TouchableOpacity>
               )}
-              {isEdit && onCopy && (
+              {hasMenu && (
                 <TouchableOpacity
                   disabled={isBusy}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: isBusy }}
-                  accessibilityLabel={copyConfirmed ? 'Tarefa copiada' : 'Copiar tarefa'}
-                  style={styles.copyHeaderButton}
+                  accessibilityState={{ disabled: isBusy, expanded: menuOpen }}
+                  accessibilityLabel={copyConfirmed ? 'Tarefa copiada' : 'Mais ações'}
+                  style={styles.menuHeaderButton}
                   activeOpacity={0.65}
-                  onPress={handleCopy}
+                  onPress={() => {
+                    closeInlineEditor();
+                    setPanel(menuOpen ? null : 'menu');
+                  }}
                 >
                   <Ionicons
-                    name={copyConfirmed ? 'checkmark' : 'copy-outline'}
-                    size={19}
+                    name={copyConfirmed ? 'checkmark' : 'ellipsis-horizontal'}
+                    size={20}
                     color={copyConfirmed ? colors.selectionText : colors.textMuted}
                   />
                 </TouchableOpacity>
@@ -1219,83 +1291,6 @@ export default function TaskDetailsModal({
               {/* SCHEDULE */}
 
               <View style={styles.scheduleArea}>{renderScheduleLine()}</View>
-
-              {/* POSTPONE */}
-
-              {isEdit && (
-                <View style={styles.quickActionsPanel}>
-                  <Text style={styles.quickActionsTitle}>Adiar</Text>
-                  <View style={styles.postponeRow}>
-                  {POSTPONE_OPTIONS.map((option) => {
-                    const selected = postponeSelection === option.id;
-
-                    return (
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy, selected }}
-                        key={option.id}
-                        style={[styles.postponeButton, selected && styles.postponeButtonSelected]}
-                        activeOpacity={0.7}
-                        onPress={() => {
-                          closeInlineEditor();
-
-                          selectPostponeMinutes(option);
-                        }}
-                      >
-                        <Text
-                          style={[
-                            styles.postponeButtonText,
-
-                            selected && styles.postponeButtonTextSelected,
-                          ]}
-                        >
-                          {option.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-
-                  <TouchableOpacity
-                    disabled={isBusy}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      disabled: isBusy,
-                      selected: postponeSelection === 'tomorrow',
-                    }}
-                    accessibilityLabel="+1 dia"
-                    style={[
-                      styles.postponeButton,
-
-                      postponeSelection === 'tomorrow' && styles.postponeButtonSelected,
-                    ]}
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      closeInlineEditor();
-
-                      selectPostponeTomorrow();
-                    }}
-                  >
-                    <Ionicons
-                      name="sunny-outline"
-                      size={12}
-                      color={postponeSelection === 'tomorrow' ? colors.selection : colors.text}
-                    />
-
-                    <Text
-                      style={[
-                        styles.postponeButtonText,
-
-                        postponeSelection === 'tomorrow' && styles.postponeButtonTextSelected,
-                      ]}
-                    >
-                      +1 dia
-                    </Text>
-                  </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-
 
               {visible && activeField === 'date' && keyboardHeight === 0 && (
                 <InlineDatePicker
@@ -1322,6 +1317,10 @@ export default function TaskDetailsModal({
                 />
               )}
 
+              {/* ACTIONS — the frequent decisions, each saved with one tap */}
+
+              {isEdit && renderActions()}
+
               {/* CATEGORY */}
 
               {activeField !== 'category' ? (
@@ -1345,39 +1344,65 @@ export default function TaskDetailsModal({
                   </View>
                 </TouchableOpacity>
               ) : (
-                <View style={styles.selectorRow}>
-                  {categoryOptions.map((item) => {
-                    const selected = item.id === categoryId;
-
-                    return (
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy, selected: selected }}
-                        accessibilityLabel={item.label}
-                        key={item.id}
-                        activeOpacity={0.7}
-                        style={[styles.selectorItem, selected && styles.selectorItemSelected]}
-                        onPress={() => {
+                <View>
+                  <View style={[styles.bar, styles.selectorBar]}>
+                    {categoryOptions.map((item) => {
+                      const selected = item.id === categoryId;
+                      return segment({
+                        key: item.id,
+                        label: selected ? item.label : '',
+                        accessibilityLabel: item.label,
+                        icon: item.icon,
+                        iconSize: 20,
+                        iconColor: selected ? item.color : colors.textMuted,
+                        textColor: item.color,
+                        selected,
+                        grow: selected,
+                        onPress: () => {
                           closeInlineEditor();
-
                           setCategoryId(item.id);
-                        }}
-                      >
-                        <Ionicons
-                          name={item.icon}
-                          size={selected ? 24 : 21}
-                          color={selected ? item.color : colors.textMuted}
-                        />
-
-                        {selected && (
-                          <Text style={[styles.selectorLabel, { color: item.color }]}>
-                            {item.label}
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
+                        },
+                      });
+                    })}
+                    {(otherSelected || otherCategories.length > 0) && segment({
+                      key: 'other',
+                      label: otherSelected ? selectedCategory.label : '…',
+                      accessibilityLabel: otherSelected ? `${selectedCategory.label}, outras categorias` : 'Outras categorias',
+                      icon: otherSelected ? selectedCategory.icon : undefined,
+                      iconSize: 20,
+                      iconColor: otherSelected ? selectedCategory.color : undefined,
+                      textColor: otherSelected ? selectedCategory.color : undefined,
+                      selected: otherSelected,
+                      grow: otherSelected,
+                      expanded: otherCategoriesOpen,
+                      onPress: () => setOtherCategoriesOpen((open) => !open),
+                    })}
+                  </View>
+                  {otherCategoriesOpen && (
+                    <View style={styles.list}>
+                      {otherCategories.map((item) => {
+                        const selected = item.id === categoryId;
+                        return (
+                          <TouchableOpacity
+                            key={item.id}
+                            disabled={isBusy}
+                            accessibilityRole="button"
+                            accessibilityLabel={item.label}
+                            accessibilityState={{ disabled: isBusy, selected }}
+                            style={[styles.listItem, selected && styles.segmentSelected]}
+                            activeOpacity={0.7}
+                            onPress={() => {
+                              closeInlineEditor();
+                              setCategoryId(item.id);
+                            }}
+                          >
+                            <Ionicons name={item.icon} size={20} color={item.color} />
+                            <Text numberOfLines={1} style={[styles.listItemText, selected && { color: item.color }]}>{item.label}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -1397,7 +1422,7 @@ export default function TaskDetailsModal({
                   }}
                 >
                   <Ionicons
-                    name="flag-outline"
+                    name={priority ? 'flag' : 'flag-outline'}
                     style={styles.propertyIcon}
                     size={20}
                     color={getPriorityColor(priority, priorityOptions, colors)}
@@ -1416,91 +1441,24 @@ export default function TaskDetailsModal({
                   </View>
                 </TouchableOpacity>
               ) : (
-                <View style={styles.priorityOptionsRow}>
+                <View style={[styles.bar, styles.selectorBar]}>
                   {priorityOptions.map((item) => {
                     const selected = item.id === priority;
-
-                    return (
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy, selected: selected }}
-                        accessibilityLabel={item.label}
-                        key={item.id ?? 'none'}
-                        activeOpacity={0.7}
-                        style={[styles.selectorItem, selected && styles.selectorItemSelected]}
-                        onPress={() => {
-                          setPriority(item.id);
-                          setActiveField(null);
-                        }}
-                      >
-                        <Ionicons name={item.icon} size={selected ? 23 : 20} color={item.color} />
-
-                        {selected && (
-                          <Text style={[styles.selectorLabel, { color: item.color }]} numberOfLines={1}>
-                            {item.label}
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )}
-
-              {/* STATUS */}
-
-              {activeField !== 'status' ? (
-                <TouchableOpacity
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                  accessibilityLabel="Editar estado"
-                  accessibilityState={{ disabled: isBusy }}
-                  style={styles.propertyRow}
-                  activeOpacity={0.7}
-                  onPress={() => openInlineEditor('status')}
-                >
-                  <View style={styles.propertyIcon}>
-                    <StatusIcon type={status} selected />
-                  </View>
-                  <View style={styles.propertyContent}>
-                    <Text style={styles.propertyLabel}>Estado</Text>
-                    <Text style={[styles.propertyText, { color: colors.selectionText }]}>
-                      {STATUS_OPTIONS.find((item) => item.id === status)?.label}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              ) : (
-                <View style={[styles.selectorRow, styles.statusSelectorRow]}>
-                  {STATUS_OPTIONS.map((item) => {
-                    const selected = item.id === status;
-
-                    return (
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy, selected: selected }}
-                        accessibilityLabel={item.label}
-                        key={item.id}
-                        activeOpacity={0.7}
-                        style={[styles.selectorItem, selected && styles.selectorItemSelected]}
-                        onPress={() => {
-                          closeInlineEditor();
-
-                          setStatus(item.id);
-                        }}
-                      >
-                        <StatusIcon type={item.id} selected={selected} />
-
-                        {selected && (
-                          <Text
-                            style={[styles.selectorLabel, styles.statusSelectorLabel]}
-                            numberOfLines={1}
-                          >
-                            {item.label}
-                          </Text>
-                        )}
-                      </TouchableOpacity>
-                    );
+                    return segment({
+                      key: item.id ?? 'none',
+                      label: selected ? item.label : '',
+                      accessibilityLabel: item.label,
+                      icon: item.icon,
+                      iconSize: 20,
+                      iconColor: item.color,
+                      textColor: item.color,
+                      selected,
+                      grow: selected,
+                      onPress: () => {
+                        setPriority(item.id);
+                        setActiveField(null);
+                      },
+                    });
                   })}
                 </View>
               )}
@@ -1581,52 +1539,7 @@ export default function TaskDetailsModal({
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
                   </TouchableOpacity>
-                  {status !== 'completed' && onStartTracking && (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        isTracking
-                          ? 'Tarefa em execução'
-                          : trackedMinutes !== null
-                            ? 'Continuar tarefa'
-                            : 'Iniciar tarefa'
-                      }
-                      accessibilityState={{ disabled: isBusy || trackingBusy || isTracking }}
-                      disabled={isBusy || trackingBusy || isTracking}
-                      onPress={onStartTracking}
-                      activeOpacity={0.7}
-                      style={styles.trackingRow}
-                    >
-                      <Ionicons name={isTracking ? 'time-outline' : 'play-outline'} size={20} color={colors.textMuted} />
-                      <Text style={styles.trackingPrimary}>
-                        {isTracking
-                          ? 'Em execução'
-                          : trackingBusy
-                            ? trackedMinutes !== null ? 'A continuar…' : 'A iniciar…'
-                            : trackedMinutes !== null ? 'Continuar' : 'Iniciar'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
-              )}
-              {/* DELETE */}
-
-              {isEdit && onDelete && (
-                <TouchableOpacity
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: isBusy, busy: isDeleting }}
-                  accessibilityLabel={isDeleting ? 'A apagar tarefa' : 'Apagar tarefa'}
-                  style={styles.deleteTaskButton}
-                  activeOpacity={0.7}
-                  onPress={handleDelete}
-                >
-                  <Ionicons name="trash-outline" size={18} color={colors.danger} />
-
-                  <Text style={styles.deleteTaskText}>
-                    {isDeleting ? 'A apagar…' : 'Apagar tarefa'}
-                  </Text>
-                </TouchableOpacity>
               )}
             </ScrollView>
             <View
@@ -1638,7 +1551,7 @@ export default function TaskDetailsModal({
               <TouchableOpacity
                 style={[buttonStyles.floatingButton, styles.sheetActionButton]}
                 disabled={!canSave || isBusy}
-                onPress={handleSave}
+                onPress={() => handleSave()}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !canSave || isBusy, busy: isSaving }}
                 accessibilityLabel="Guardar tarefa"
@@ -1650,6 +1563,66 @@ export default function TaskDetailsModal({
                 />
               </TouchableOpacity>
             </View>
+            {(menuOpen || confirmingDelete) && (
+              <>
+                <Pressable
+                  style={styles.menuDismiss}
+                  accessibilityRole="button"
+                  accessibilityLabel="Fechar menu"
+                  onPress={() => setPanel(null)}
+                />
+                <View style={[styles.menu, { top: menuTop }]}>
+                  {confirmingDelete ? (
+                    <View style={styles.confirm}>
+                      <Text style={styles.confirmText}>Apagar esta tarefa?</Text>
+                      <View style={styles.confirmActions}>
+                        <TouchableOpacity
+                          disabled={isBusy}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: isBusy }}
+                          accessibilityLabel="Cancelar"
+                          style={styles.confirmButton}
+                          activeOpacity={0.7}
+                          onPress={() => setPanel(null)}
+                        >
+                          <Text style={styles.menuItemText}>Cancelar</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          disabled={isBusy}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: isBusy, busy: isDeleting }}
+                          accessibilityLabel="Confirmar apagar tarefa"
+                          style={styles.confirmButton}
+                          activeOpacity={0.7}
+                          onPress={() => {
+                            setPanel(null);
+                            void handleDelete();
+                          }}
+                        >
+                          <Text style={[styles.menuItemText, styles.dangerText]}>Apagar</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : (
+                    menuItems.map((item) => (
+                      <TouchableOpacity
+                        key={item.label}
+                        disabled={isBusy}
+                        accessibilityRole="button"
+                        accessibilityState={{ disabled: isBusy }}
+                        accessibilityLabel={item.label}
+                        style={styles.menuItem}
+                        activeOpacity={0.7}
+                        onPress={item.onPress}
+                      >
+                        <Ionicons name={item.icon} size={19} color={item.danger ? colors.danger : colors.textSecondary} />
+                        <Text style={[styles.menuItemText, item.danger && styles.dangerText]}>{item.label}</Text>
+                      </TouchableOpacity>
+                    ))
+                  )}
+                </View>
+              </>
+            )}
           </Animated.View>
         </View>
       </KeyboardAvoidingView>
@@ -1673,7 +1646,7 @@ export default function TaskDetailsModal({
    STYLES
 ------------------------------------------------------- */
 
-const createStyles = (colors) => {
+const createStyles = (colors, isDark) => {
   const sheetStyles = createTaskSheetStyles(colors);
   return StyleSheet.create({
     overlay: sheetStyles.overlay,
@@ -1745,7 +1718,7 @@ const createStyles = (colors) => {
       flexShrink: 0,
     },
 
-    copyHeaderButton: {
+    menuHeaderButton: {
       width: 44,
       height: 44,
       flexShrink: 0,
@@ -1878,229 +1851,138 @@ const createStyles = (colors) => {
       color: colors.textMuted,
     },
 
-    durationOptionsRow: {
+    editorArea: {
       paddingVertical: 8,
+      gap: 8,
     },
 
-    inlineDurationEditor: {
+    customDuration: {
+      alignSelf: 'flex-end',
+      minHeight: 44,
       flexDirection: 'row',
-
       alignItems: 'center',
-
-      flexWrap: 'wrap',
-
       gap: 6,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      backgroundColor: isDark ? colors.taskSheet.chipBackground : colors.surfaceMuted,
     },
 
-    inlineDurationPreset: {
-      minHeight: 44,
-
-      paddingHorizontal: 9,
-
-      borderRadius: 8,
-
-      alignItems: 'center',
-
-      justifyContent: 'center',
-
-      backgroundColor: colors.surfaceSoft,
-
-      borderWidth: StyleSheet.hairlineWidth,
-
-      borderColor: colors.border,
-    },
-
-    inlineDurationPresetSelected: {
-      backgroundColor: colors.selectionSoft,
-      borderColor: colors.selection,
-    },
-
-    inlineDurationPresetText: {
-      fontSize: 11,
-
-      fontWeight: '500',
-
-      color: colors.textMuted,
-    },
-
-    inlineDurationPresetTextSelected: {
-      fontWeight: '700',
-
-      color: colors.selectionText,
-    },
-
-    inlineCustomDuration: {
-      width: 70,
-
-      minHeight: 44,
-
-      flexDirection: 'row',
-
-      alignItems: 'center',
-
-      paddingHorizontal: 7,
-
-      borderRadius: 8,
-
-      backgroundColor: colors.surfaceSoft,
-    },
-
-    inlineCustomDurationInput: {
-      width: 36,
+    customDurationInput: {
+      minWidth: 44,
       minHeight: 44,
       padding: 0,
       textAlign: 'center',
-      fontSize: 13,
+      fontSize: 16,
       fontWeight: '600',
+      fontVariant: ['tabular-nums'],
       color: colors.text,
     },
 
-    inlineCustomDurationUnit: {
-      marginLeft: 2,
-      fontSize: 9,
-      color: colors.textMuted,
+    customDurationUnit: {
+      fontSize: 14,
+      color: colors.textSecondary,
     },
 
-    /* QUICK ACTIONS — compact buttons inside a distinct panel */
+    /* SEGMENTED BAR — the single button language of the sheet */
 
-    quickActionsPanel: {
-      marginTop: 4,
-      marginBottom: 8,
-      paddingVertical: 6,
+    ...createSegmentStyles(colors, isDark),
+
+    actionsBar: {
+      marginTop: 10,
+      marginBottom: 6,
+    },
+
+    selectorBar: {
+      marginVertical: 6,
+    },
+
+    statusRow: {
+      minHeight: 48,
+      marginTop: 6,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 6,
+      gap: 8,
     },
 
-    quickActionsTitle: {
-      fontSize: 12,
-      fontWeight: '500',
-      color: colors.textMuted,
-    },
-
-    postponeRow: {
+    statusText: {
       flex: 1,
-      minWidth: 0,
+      fontSize: 15,
+      fontWeight: '600',
+      color: colors.textSecondary,
+    },
+
+    reopenButton: {
+      minHeight: 44,
+      paddingHorizontal: 4,
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'flex-start',
       gap: 5,
     },
 
-    postponeButton: {
-      height: 34,
-      paddingHorizontal: 6,
-      borderRadius: 9,
+    reopenText: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.selectionText,
+    },
+
+    /* HEADER MENU — rare and destructive actions */
+
+    menuDismiss: { ...StyleSheet.absoluteFillObject },
+
+    menu: {
+      position: 'absolute',
+      right: 18,
+      minWidth: 210,
+      paddingVertical: 4,
+      borderRadius: 16,
+      backgroundColor: colors.taskSheet.chipBackground,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.taskSheet.chipBorder,
+      ...(!isDark && {
+        shadowColor: colors.floatingButton.shadow,
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 3 },
+        elevation: 4,
+      }),
+    },
+
+    menuItem: {
+      minHeight: 48,
+      paddingHorizontal: 14,
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      gap: 3,
-      backgroundColor: colors.surfaceSoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      gap: 12,
     },
 
-    postponeButtonSelected: {
-      backgroundColor: colors.selectionSoft,
-      borderColor: colors.selection,
+    menuItemText: {
+      fontSize: 15,
+      fontWeight: '500',
+      color: colors.text,
     },
 
-    postponeButtonText: {
-      fontSize: 11,
+    dangerText: { color: colors.danger, fontWeight: '600' },
+
+    confirm: { paddingHorizontal: 14, paddingTop: 10 },
+
+    confirmText: {
+      fontSize: 15,
       fontWeight: '600',
       color: colors.text,
     },
 
-    postponeButtonTextSelected: {
-      fontWeight: '700',
-      color: colors.selectionText,
-    },
-
-    /* SECTIONS */
-
-    /* CATEGORY + STATUS */
-
-    selectorRow: {
-      minHeight: 52,
-
+    confirmActions: {
       flexDirection: 'row',
-
-      alignItems: 'center',
-
-      gap: 10,
-      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
+      gap: 4,
     },
 
-    selectorItem: {
+    confirmButton: {
+      minHeight: 44,
       minWidth: 44,
-
-      height: 44,
-
-      flexDirection: 'row',
-
+      paddingHorizontal: 10,
       alignItems: 'center',
-
       justifyContent: 'center',
-
-      gap: 8,
-
-      paddingHorizontal: 4,
-
-      borderRadius: 14,
-    },
-
-    selectorItemSelected: {
-      height: 46,
-
-      paddingHorizontal: 16,
-
-      backgroundColor: colors.surfaceSoft,
-
-      borderRadius: 15,
-    },
-
-    selectorLabel: {
-      maxWidth: 92,
-
-      fontSize: 13,
-
-      fontWeight: '700',
-    },
-
-    statusSelectorRow: {
-      gap: 10,
-    },
-
-    statusSelectorLabel: {
-      color: colors.selectionText,
-    },
-
-    /* STATUS ICONS */
-
-    statusIconSquare: {
-      width: 21,
-
-      height: 21,
-
-      borderRadius: 4,
-
-      borderWidth: 1.5,
-
-      borderColor: colors.textMuted,
-
-      alignItems: 'center',
-
-      justifyContent: 'center',
-
-      backgroundColor: 'transparent',
-    },
-
-    statusIconSquareSelected: {
-      width: 23,
-
-      height: 23,
-
-      borderColor: colors.selectionText,
     },
 
     /* NOTES */
@@ -2158,41 +2040,5 @@ const createStyles = (colors) => {
       marginTop: 3,
     },
 
-    /* DELETE */
-
-    deleteTaskButton: {
-      alignSelf: 'flex-start',
-
-      marginTop: 20,
-
-      minHeight: 44,
-
-      paddingHorizontal: 10,
-
-      flexDirection: 'row',
-
-      alignItems: 'center',
-
-      gap: 7,
-
-      borderRadius: 8,
-    },
-    deleteTaskText: {
-      fontSize: 13,
-
-      fontWeight: '600',
-
-      color: colors.danger,
-    },
-
-    /* PRIORITY */
-
-    priorityOptionsRow: {
-      minHeight: 52,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      flexWrap: 'wrap',
-    },
   });
 };

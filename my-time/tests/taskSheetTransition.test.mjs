@@ -33,7 +33,7 @@ const handler = (name, context) => new Function('context', `with(context){return
 function setup() {
   const events = { expanded: [], closed: 0, saved: [], resets: 0, editor: false };
   const context = {
-    title: ' Rascunho ', description: ' Notas sem perda ', duration: 45, categoryId: 'shopping', priority: 'high',
+    title: ' Rascunho ', duration: 45, categoryId: 'shopping', priority: 'high',
     initialMinutes: 90, startMinutes: 90, dateValue: '31/12/2026', isDateValid: true, isBusy: false, isHandleActive: false, windowHeight: 780, TASK_DETAILS_HEIGHT_RATIO: 0.78,
     transitioned: { current: false }, handleDragged: { current: false }, sheetHeight: { current: 280 },
     dragOriginHeight: { current: 280 }, animatedHeight: { setValue() {} }, translateY: { setValue() {} },
@@ -41,7 +41,7 @@ function setup() {
     setIsHandleActive: value => { events.handleActive = value; }, useCallback: fn => fn,
     ...dates, formatTimeFromMinutes: time.formatTimeFromMinutes, TIMELINE_START_MINUTES: 420,
     Keyboard: { dismiss() {} }, setIsTransitioning: value => { events.transitioning = value; }, setIsSaving() {},
-    setDateEditorVisible: value => { events.editor = value; }, resetDrag: () => { events.resets++; },
+    setActiveEditor: value => { events.editor = value; }, resetDrag: () => { events.resets++; },
     onExpand: draft => events.expanded.push(draft), onClose: () => { events.closed++; },
     onSave: async task => events.saved.push(task),
     Animated: {
@@ -54,13 +54,13 @@ function setup() {
   return { context, events };
 }
 
-test('expanding transfers every draft field without saving or trimming text, only once', () => {
+test('expanding transfers every draft field without saving or trimming the title, only once', () => {
   const { context, events } = setup();
   const expand = handler('handleExpand', context);
   expand(); expand();
   assert.equal(events.saved.length, 0);
   assert.equal(events.expanded.length, 1);
-  assert.deepEqual(events.expanded[0], { title: ' Rascunho ', notes: ' Notas sem perda ', date: '2026-12-31', startTime: '01:30', durationMinutes: 45, categoryId: 'shopping', priority: 'high' });
+  assert.deepEqual(events.expanded[0], { title: ' Rascunho ', notes: '', date: '2026-12-31', startTime: '01:30', durationMinutes: 45, categoryId: 'shopping', priority: null });
 });
 
 test('direct create uses the chosen civil date and slot time', async () => {
@@ -78,7 +78,7 @@ test('quick create saves the time edited in its shared draft', async () => {
   assert.equal(events.saved[0].startTime, '09:17');
 });
 
-test('Quick Create receives a selected time, closes the picker and exposes its hairline state', () => {
+test('Quick Create receives a selected time, closes the picker and marks the open line item', () => {
   let onChangeCode;
   walk(ast, node => {
     if (node.type !== 'JSXOpeningElement' || node.name?.name !== 'InlineTimePicker') return;
@@ -86,16 +86,30 @@ test('Quick Create receives a selected time, closes the picker and exposes its h
     if (attribute) onChangeCode = source.slice(attribute.value.expression.start, attribute.value.expression.end);
   });
   assert.ok(onChangeCode);
-  const events = { minutes: null, visibility: [] };
-  const onChange = new Function('setStartMinutes', 'setTimePickerVisible', `return ${onChangeCode}`)(
+  const events = { minutes: null, editors: [] };
+  const onChange = new Function('setStartMinutes', 'setActiveEditor', `return ${onChangeCode}`)(
     value => { events.minutes = value; },
-    value => { events.visibility.push(value); },
+    value => { events.editors.push(value); },
   );
   onChange('14:07');
   assert.equal(events.minutes, 14 * 60 + 7);
-  assert.deepEqual(events.visibility, [false]);
-  assert.match(source, /\{\/\* HORA \*\/\}[\s\S]*?<TouchableOpacity\s+style=\{\[styles\.actionPill, timePickerVisible && styles\.timePillOpen\]\}/);
-  assert.match(source, /timePillOpen:\s*\{\s*borderWidth:\s*StyleSheet\.hairlineWidth,/);
+  assert.deepEqual(events.editors, [null]);
+  assert.match(source, /open && styles\.lineItemOpen/);
+  assert.match(source, /lineItemOpen: \{ backgroundColor: colors\.selectionSoft \}/);
+});
+
+test('Quick Create has no description or priority, no stacked picker modals and an always-visible submit', () => {
+  assert.equal(source.includes('Descrição'), false);
+  let modals = 0;
+  walk(ast, node => { if (node.type === 'JSXOpeningElement' && node.name?.name === 'Modal') modals++; });
+  assert.equal(modals, 1);
+  assert.match(source, /disabled=\{!isFormValid \|\| isBusy\}/);
+  assert.equal(source.includes('{isFormValid && ('), false);
+  assert.match(source, /const DURATION_PRESETS = \[15, 30, 45, 60, 120\];/);
+  assert.equal(source.includes('Prioridade'), false);
+  // Submit leaves the schedule line for its own right-aligned row, so the line never wraps.
+  assert.match(source, /<View style=\{styles\.footer\}>\s*<TouchableOpacity/);
+  assert.equal(/flexWrap/.test(source), false);
 });
 
 test('invalid date blocks both save and expand, opens correction field and resets drag', async () => {
@@ -104,7 +118,7 @@ test('invalid date blocks both save and expand, opens correction field and reset
   await handler('handleSave', context)();
   handler('handleExpand', context)();
   assert.equal(events.saved.length, 0); assert.equal(events.expanded.length, 0);
-  assert.equal(events.editor, true); assert.equal(events.resets, 1);
+  assert.equal(events.editor, 'date'); assert.equal(events.resets, 1);
   assert.equal(context.transitioned.current, false);
 });
 

@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { createDefaultCategories, getCategory, getFavoriteCategoryOptions, setRuntimeCategories } from '../config/categories';
+import { createDefaultCategories, getCategory, getFavoriteCategoryOptions, getOtherCategoryOptions, setRuntimeCategories } from '../config/categories';
 import { loadCategories, subscribeCategories } from './categoryRepository';
 import { useTheme } from '../theme/ThemeContext';
 const CategoryContext = createContext(null);
@@ -18,6 +18,7 @@ export function CategoryProvider({ children }) {
   }, []);
   const value = useMemo(() => ({ categories, loading, error,
     favoriteCategories: getFavoriteCategoryOptions(categories, colors),
+    otherCategories: getOtherCategoryOptions(categories, colors),
     resolveCategory: id => getCategory(id, colors, categories) }), [categories, colors, error, loading]);
   return <CategoryContext.Provider value={value}>{children}</CategoryContext.Provider>;
 }

@@ -74,3 +74,52 @@ test('sincronização consolida alterações e não reinicia para estado de rede
   ]);
   assert.equal(state.pendingOps.length, 0);
 });
+
+test('sincronização identifica a etapa remota que excedeu o tempo limite', async () => {
+  const category = config.normalizeCategory({ id: 'work', label: 'Trabalho', isSystem: true });
+  const state = { categories: [category], pendingOps: [], isNew: false };
+  const warnings = [];
+  const timeout = Object.assign(new Error('Tempo limite da sincronização excedido.'), { code: 'SYNC_TIMEOUT' });
+  const source = clean(read('data/categoryRepository.js'));
+  const api = new Function('normalizeCategory', 'normalizeCategories', 'loadCategoryState', 'saveCategoryState',
+    'loadRemoteCategories', 'upsertRemoteCategories', 'console',
+    `${source}; return { setCategoryRepositoryUser, setCategorySyncState, syncCategories };`)(
+      config.normalizeCategory, config.normalizeCategories, async () => state, async (_userId, next) => next,
+      async () => { throw timeout; }, async () => {}, { warn: (...args) => warnings.push(args) },
+    );
+
+  api.setCategoryRepositoryUser('user-1');
+  api.setCategorySyncState({ isOnline: true, isSessionReady: true });
+  await api.syncCategories();
+
+  assert.equal(timeout.syncStage, 'leitura remota');
+  assert.match(warnings[0][0], /leitura remota/);
+});
+
+test('ficar offline cancela a sincronização sem apresentar um aviso de falha', async () => {
+  const category = config.normalizeCategory({ id: 'work', label: 'Trabalho', isSystem: true });
+  const state = { categories: [category], pendingOps: [], isNew: false };
+  const warnings = [];
+  let started;
+  const requestStarted = new Promise(resolve => { started = resolve; });
+  const source = clean(read('data/categoryRepository.js'));
+  const api = new Function('normalizeCategory', 'normalizeCategories', 'loadCategoryState', 'saveCategoryState',
+    'loadRemoteCategories', 'upsertRemoteCategories', 'console',
+    `${source}; return { setCategoryRepositoryUser, setCategorySyncState, syncCategories };`)(
+      config.normalizeCategory, config.normalizeCategories, async () => state, async (_userId, next) => next,
+      async (_userId, signal) => new Promise((_, reject) => {
+        started();
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('cancelled'), { code: 'SYNC_CANCELLED' })), { once: true });
+      }),
+      async () => {}, { warn: (...args) => warnings.push(args) },
+    );
+
+  api.setCategoryRepositoryUser('user-1');
+  api.setCategorySyncState({ isOnline: true, isSessionReady: true });
+  const pending = api.syncCategories();
+  await requestStarted;
+  api.setCategorySyncState({ isOnline: false });
+  await pending;
+
+  assert.equal(warnings.length, 0);
+});

@@ -86,8 +86,8 @@ export function DrawerNavContent(props) {
           accessibilityRole="button"
           activeOpacity={0.7}
         >
-          <Ionicons name="settings-outline" size={20} color={colors.textSecondary} />
-          <Text style={[styles.navItemText, { color: colors.text }]}>Definições</Text>
+          <Ionicons name="notifications-outline" size={20} color={colors.textSecondary} />
+          <Text style={[styles.navItemText, { color: colors.text }]}>Notificações</Text>
         </TouchableOpacity>
       </DrawerContentScrollView>
       {/* <Rodapé do Menu (Terminar Sessão) */}

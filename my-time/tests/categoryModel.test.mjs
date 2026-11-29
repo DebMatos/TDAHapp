@@ -40,3 +40,45 @@ test('Compras antigas continuam resolúveis sem voltar às opções predefinidas
   const category = api.getCategory('shopping', undefined, api.createDefaultCategories());
   assert.equal(category.label, 'Compras');
 });
+
+test('outras categorias excluem favoritas e arquivadas e seguem a ordem alfabética', () => {
+  const categories = [
+    { id: 'fav', label: 'Favorita', icon: 'star-outline', color: '#769379', favoriteOrder: 0 },
+    { id: 'z', label: 'Zumba', icon: 'star-outline', color: '#769379', favoriteOrder: null },
+    { id: 'a', label: 'Água', icon: 'star-outline', color: '#769379', favoriteOrder: null },
+    { id: 'old', label: 'Antiga', icon: 'star-outline', color: '#769379', favoriteOrder: null, archived: true },
+  ];
+  assert.deepEqual(api.getOtherCategoryOptions(categories).map(item => item.id), ['a', 'z']);
+});
+
+test('cada cor da paleta tem um nome falado', () => {
+  for (const color of api.CATEGORY_COLORS) assert.ok(api.CATEGORY_COLOR_NAMES[color], color);
+});
+
+test('paleta alargada: 14 tons, cada um com nome e parceiro mais claro para o tema escuro', () => {
+  assert.equal(api.CATEGORY_COLORS.length, 14);
+  assert.equal(api.CATEGORY_COLORS[0], '#C86D51');
+  const dark = { background: '#141412', categories: { inbox: { color: '#9AB0C3', surface: '#293139' } } };
+  const light = { background: '#EAE7E1', categories: { inbox: { color: '#6B8296', surface: '#F4F6F7' } } };
+  for (const color of api.CATEGORY_COLORS) {
+    assert.ok(api.CATEGORY_COLOR_NAMES[color], color);
+    assert.notEqual(api.themedCategoryColor(color, dark), color);
+    assert.equal(api.themedCategoryColor(color, light), color);
+  }
+  const custom = { id: 'custom', label: 'Leitura', icon: 'book-outline', color: '#5E8C88' };
+  assert.equal(api.categoryAppearance(custom, dark).color, '#86B3AE');
+  assert.equal(api.categoryAppearance(custom, light).color, '#5E8C88');
+  assert.equal(api.themedCategoryColor('#123456', dark), '#123456');
+});
+
+test('uma categoria do sistema com cor alterada mostra a nova cor nos dois temas', () => {
+  const dark = { background: '#141412', categories: { work: { color: '#E18A6D', surface: '#382923' }, inbox: { color: '#9AB0C3', surface: '#293139' } } };
+  const light = { background: '#EAE7E1', categories: { work: { color: '#C86D51', surface: '#FBF0EC' }, inbox: { color: '#6B8296', surface: '#F4F6F7' } } };
+  const work = { id: 'work', label: 'Trabalho', icon: 'briefcase-outline', color: '#6E78A6', isSystem: true };
+  assert.equal(api.categoryAppearance(work, light).color, '#6E78A6');
+  assert.equal(api.categoryAppearance(work, dark).color, '#9AA3CC');
+});
+
+test('as categorias predefinidas usam cores da paleta', () => {
+  for (const category of api.DEFAULT_CATEGORIES) assert.ok(api.CATEGORY_COLORS.includes(category.color), category.id);
+});

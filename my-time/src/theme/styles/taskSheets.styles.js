@@ -80,3 +80,83 @@ export const createTaskSheetStyles = (colors) => StyleSheet.create({
   },
 
 });
+
+// One segmented-bar language for choices and actions inside task sheets: a single soft
+// surface without per-button outlines, where only the selected/primary segment is lifted.
+export const createSegmentStyles = (colors, isDark) => StyleSheet.create({
+  bar: {
+    minHeight: 48,
+    padding: 4,
+    gap: 2,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: isDark ? colors.taskSheet.chipBackground : colors.surfaceMuted,
+  },
+
+  segment: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 40,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+
+  segmentGrow: { flex: 2 },
+
+  segmentCompact: { flex: 0, width: 40 },
+
+  segmentSelected: {
+    backgroundColor: isDark ? colors.surfaceMuted : colors.taskSheet.surface,
+    ...(!isDark && {
+      shadowColor: colors.floatingButton.shadow,
+      shadowOpacity: 0.08,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 1 },
+      elevation: 1,
+    }),
+  },
+
+  segmentDisabled: { opacity: 0.5 },
+
+  segmentText: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+
+  segmentTextSelected: {
+    fontWeight: '700',
+    color: colors.selectionText,
+  },
+
+  // Vertical variant of the bar, for longer choices such as non-favorite categories.
+  list: {
+    marginTop: 6,
+    padding: 4,
+    gap: 2,
+    borderRadius: 16,
+    backgroundColor: isDark ? colors.taskSheet.chipBackground : colors.surfaceMuted,
+  },
+
+  listItem: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  listItemText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+});

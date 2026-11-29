@@ -25,6 +25,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useCategories } from '../../data/CategoryContext';
 import { useTheme } from '../../theme/ThemeContext';
 import {
+  createSegmentStyles,
   createTaskSheetStyles,
   TASK_DETAILS_HEIGHT_RATIO,
 } from '../../theme/styles/taskSheets.styles';
@@ -42,14 +43,10 @@ import {
 ------------------------------------------------------- */
 import { getFloatingButtonStyles } from '../../theme/styles/buttons.styles';
 
-const DURATION_OPTIONS = [5, 10, 15, 20, 30, 45, 60, 90, 120];
+// Same presets as Task Details; any other value goes through “…”.
+const DURATION_PRESETS = [15, 30, 45, 60, 120];
 
-const getPriorityOptions = (colors) => [
-  { id: null, label: 'Sem prioridade', color: colors.textMuted },
-  { id: 'low', label: 'Baixa', color: colors.priority.low },
-  { id: 'medium', label: 'Média', color: colors.priority.medium },
-  { id: 'high', label: 'Alta', color: colors.priority.high },
-];
+const formatPreset = (minutes) => (minutes === 120 ? '2 h' : minutes === 60 ? '1 h' : `${minutes} min`);
 
 /* -------------------------------------------------------
    HELPERS
@@ -88,34 +85,32 @@ export default function CreateTaskModal({
   initialMinutes = null,
 }) {
   const { colors, isDark } = useTheme();
-  const { favoriteCategories: categoryOptions, resolveCategory } = useCategories();
+  const { favoriteCategories: categoryOptions, otherCategories = [], resolveCategory } = useCategories();
   const { height: windowHeight } = useWindowDimensions();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const buttonStyles = getFloatingButtonStyles(isDark);
-  const priorityOptions = useMemo(() => getPriorityOptions(colors), [colors]);
   const [title, setTitle] = useState('');
-
-  const [description, setDescription] = useState('');
 
   const [duration, setDuration] = useState(30);
 
-  const [priority, setPriority] = useState(null);
-
   const [categoryId, setCategoryId] = useState('inbox');
 
-  const [durationPickerVisible, setDurationPickerVisible] = useState(false);
+  // One inline editor at a time: 'date' | 'time' | 'duration' | 'category'.
+  // Priority is set in Details, keeping capture to a single line.
+  const [activeEditor, setActiveEditor] = useState(null);
 
-  const [priorityPickerVisible, setPriorityPickerVisible] = useState(false);
+  const [customDuration, setCustomDuration] = useState('');
 
-  const [categoryPickerVisible, setCategoryPickerVisible] = useState(false);
+  const [customDurationOpen, setCustomDurationOpen] = useState(false);
+
+  // “…” in the category bar reveals the non-favorite categories.
+  const [otherCategoriesOpen, setOtherCategoriesOpen] = useState(false);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isHandleActive, setIsHandleActive] = useState(false);
   const isBusy = isSaving || isTransitioning;
   const [dateValue, setDateValue] = useState(getTodayDateInput);
-  const [dateEditorVisible, setDateEditorVisible] = useState(false);
-  const [timePickerVisible, setTimePickerVisible] = useState(false);
   const [startMinutes, setStartMinutes] = useState(initialMinutes ?? TIMELINE_START_MINUTES);
   const isDateValid = isValidDateInput(dateValue);
   const isFormValid = Boolean(title.trim()) && isDateValid;
@@ -141,8 +136,8 @@ export default function CreateTaskModal({
   }, [visible, expandedContent, stopSheetAnimation]);
 
   const selectedCategory = useMemo(() => resolveCategory(categoryId), [categoryId, resolveCategory]);
+  const otherSelected = !categoryOptions.some((item) => item.id === categoryId);
 
-  const selectedPriority = priorityOptions.find((item) => item.id === priority);
   /* -------------------------------------------------------
      RESET AO ABRIR
   ------------------------------------------------------- */
@@ -154,17 +149,13 @@ export default function CreateTaskModal({
 
     stopSheetAnimation();
     setTitle('');
-    setDescription('');
     setDuration(30);
-    setPriority(null);
     setCategoryId('inbox');
     setDateValue(initialDate ? formatDateForInput(initialDate) : getTodayDateInput());
-    setDateEditorVisible(false);
-    setTimePickerVisible(false);
+    setActiveEditor(null);
+    setCustomDuration('');
+    setCustomDurationOpen(false);
     setStartMinutes(initialMinutes ?? TIMELINE_START_MINUTES);
-    setDurationPickerVisible(false);
-    setPriorityPickerVisible(false);
-    setCategoryPickerVisible(false);
     transitioned.current = false;
     handleDragged.current = false;
     setIsTransitioning(false);
@@ -186,10 +177,10 @@ export default function CreateTaskModal({
 
       await onSave({
         title: title.trim(),
-        notes: description.trim(),
+        notes: '',
         durationMinutes: duration,
         categoryId,
-        priority,
+        priority: null,
         date: dateInputToStorageDate(dateValue),
         startTime: formatTimeFromMinutes(startMinutes),
       });
@@ -245,18 +236,18 @@ export default function CreateTaskModal({
   const handleExpand = () => {
     if (isBusy || transitioned.current || !onExpand) return;
     if (!isDateValid) {
-      setDateEditorVisible(true);
+      setActiveEditor('date');
       resetDrag();
       return;
     }
     const draft = {
       title,
-      notes: description,
+      notes: '',
       date: dateInputToStorageDate(dateValue),
       startTime: formatTimeFromMinutes(startMinutes),
       durationMinutes: duration,
       categoryId,
-      priority,
+      priority: null,
     };
     stopSheetAnimation();
     transitioned.current = true;
@@ -344,6 +335,57 @@ export default function CreateTaskModal({
 
   const timeLabel = formatTimeFromMinutes(startMinutes);
   const dateLabel = isDateValid ? getDateDisplayLabel(dateValue) : 'Data inválida';
+  const customSelected = customDurationOpen || !DURATION_PRESETS.includes(duration);
+
+  const toggleEditor = (editor) => {
+    // Choices need no keyboard; the time picker owns its own numeric inputs.
+    if (editor !== 'time') Keyboard.dismiss();
+    setCustomDurationOpen(false);
+    setOtherCategoriesOpen(false);
+    setActiveEditor((current) => (current === editor ? null : editor));
+  };
+
+  // Plain text items, as in the Task Details schedule line.
+  const lineItem = ({ editor, icon, iconColor, iconSize = 16, label, accessibilityLabel, textStyle }) => {
+    const open = activeEditor === editor;
+    return (
+      <TouchableOpacity
+        key={editor}
+        disabled={isBusy}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityState={{ disabled: isBusy, expanded: open }}
+        style={[styles.lineItem, !label && styles.lineIconItem, open && styles.lineItemOpen]}
+        activeOpacity={0.7}
+        onPress={() => toggleEditor(editor)}
+      >
+        <Ionicons name={icon} size={iconSize} color={iconColor ?? (open ? colors.selectionText : colors.textMuted)} />
+        {!!label && <Text style={[styles.lineText, textStyle, open && styles.lineTextOpen]}>{label}</Text>}
+      </TouchableOpacity>
+    );
+  };
+
+  const segment = ({ key, label, accessibilityLabel, icon, iconColor, textColor, onPress, selected = false, grow = false, iconSize = 17, expanded }) => (
+    <TouchableOpacity
+      key={key}
+      disabled={isBusy}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: isBusy, selected, ...(expanded !== undefined && { expanded }) }}
+      style={[styles.segment, grow && styles.segmentGrow, selected && styles.segmentSelected]}
+      activeOpacity={0.7}
+      onPress={onPress}
+    >
+      {icon && (
+        <Ionicons name={icon} size={iconSize} color={iconColor ?? (selected ? colors.selectionText : colors.textSecondary)} />
+      )}
+      {!!label && (
+        <Text numberOfLines={1} style={[styles.segmentText, selected && styles.segmentTextSelected, textColor && { color: textColor }]}>
+          {label}
+        </Text>
+      )}
+    </TouchableOpacity>
+  );
 
   /* -------------------------------------------------------
      RENDER
@@ -436,165 +478,204 @@ export default function CreateTaskModal({
                     onSubmitEditing={handleSave}
                   />
 
-                  {/* DESCRIÇÃO */}
+                  {/* LINHA: mesma leitura que os detalhes, numa só linha */}
 
-                  <TextInput
-                    editable={!isBusy}
-                    accessibilityLabel="Descrição"
-                    style={styles.descriptionInput}
-                    value={description}
-                    onChangeText={setDescription}
-                    placeholder="Descrição (opcional)"
-                    placeholderTextColor={colors.placeholder}
-                    multiline
-                  />
+                  <View style={styles.scheduleLine}>
+                    {lineItem({
+                      editor: 'date',
+                      icon: 'calendar-outline',
+                      label: dateLabel,
+                      accessibilityLabel: `Data: ${dateLabel}`,
+                      textStyle: styles.dateText,
+                    })}
+                    {lineItem({
+                      editor: 'time',
+                      icon: 'time-outline',
+                      label: timeLabel,
+                      accessibilityLabel: `Hora: ${timeLabel}`,
+                    })}
+                    {lineItem({
+                      editor: 'duration',
+                      icon: 'timer-outline',
+                      label: formatDuration(duration),
+                      accessibilityLabel: `Duração: ${formatDuration(duration)}`,
+                    })}
+                    {lineItem({
+                      editor: 'category',
+                      icon: selectedCategory.icon,
+                      iconColor: selectedCategory.color,
+                      iconSize: 19,
+                      accessibilityLabel: `Categoria: ${selectedCategory.label}`,
+                    })}
+                  </View>
 
-                  {dateEditorVisible && (
-                    <View style={styles.dateEditor}>
+                  {/* EDITOR ATIVO — abre logo abaixo da linha */}
+
+                  {activeEditor === 'date' && (
+                    <View style={styles.editorArea}>
                       <InlineDatePicker
                         value={dateValue}
                         disabled={isBusy}
                         onSelect={(date) => {
                           setDateValue(date);
-                          setDateEditorVisible(false);
+                          setActiveEditor(null);
                         }}
-                        onClose={() => setDateEditorVisible(false)}
+                        onClose={() => setActiveEditor(null)}
                       />
                     </View>
                   )}
 
-                  {timePickerVisible && (
+                  {activeEditor === 'time' && (
                     <InlineTimePicker
                       value={timeLabel}
                       disabled={isBusy}
                       onChange={(time) => {
                         const [hours, minutes] = time.split(':').map(Number);
                         setStartMinutes(hours * 60 + minutes);
-                        setTimePickerVisible(false);
+                        setActiveEditor(null);
                       }}
                     />
                   )}
 
-                  {/* ------------------------------------------------
-                AÇÕES
-            ------------------------------------------------ */}
+                  {activeEditor === 'duration' && (
+                    <View style={styles.editorArea}>
+                      <View style={styles.bar}>
+                        {DURATION_PRESETS.map((preset) => segment({
+                          key: String(preset),
+                          label: formatPreset(preset),
+                          selected: !customSelected && duration === preset,
+                          grow: true,
+                          onPress: () => {
+                            setDuration(preset);
+                            setCustomDurationOpen(false);
+                            setActiveEditor(null);
+                          },
+                        }))}
+                        {segment({
+                          key: 'custom',
+                          label: '…',
+                          accessibilityLabel: 'Outra duração',
+                          selected: customSelected,
+                          onPress: () => {
+                            setCustomDuration(String(duration));
+                            setCustomDurationOpen(true);
+                          },
+                        })}
+                      </View>
+                      {customSelected && (
+                        <View style={styles.customDuration}>
+                          <TextInput
+                            editable={!isBusy}
+                            accessibilityLabel="Duração em minutos"
+                            style={styles.customDurationInput}
+                            value={customDuration}
+                            onChangeText={(value) => {
+                              const digits = value.replace(/\D/g, '').slice(0, 4);
+                              setCustomDuration(digits);
+                              if (Number(digits) > 0) setDuration(Number(digits));
+                            }}
+                            onBlur={() => setActiveEditor((editor) => (editor === 'duration' ? null : editor))}
+                            onSubmitEditing={() => setActiveEditor(null)}
+                            keyboardType="number-pad"
+                            returnKeyType="done"
+                            maxLength={4}
+                            autoFocus={customDurationOpen}
+                            placeholder="45"
+                            placeholderTextColor={colors.textFaint}
+                          />
+                          <Text style={styles.customDurationUnit}>min</Text>
+                        </View>
+                      )}
+                    </View>
+                  )}
 
-                  <View style={styles.actionsSection}>
-                    <ScrollView
-                      style={styles.optionsScroll}
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={styles.actionsRow}
+                  {activeEditor === 'category' && (
+                    <View>
+                      <View style={[styles.bar, styles.editorBar]}>
+                        {categoryOptions.map((item) => {
+                          const selected = item.id === categoryId;
+                          return segment({
+                            key: item.id,
+                            label: selected ? item.label : '',
+                            accessibilityLabel: item.label,
+                            icon: item.icon,
+                            iconSize: 20,
+                            iconColor: selected ? item.color : colors.textMuted,
+                            textColor: item.color,
+                            selected,
+                            grow: selected,
+                            onPress: () => {
+                              setActiveEditor(null);
+                              setCategoryId(item.id);
+                            },
+                          });
+                        })}
+                        {(otherSelected || otherCategories.length > 0) && segment({
+                          key: 'other',
+                          label: otherSelected ? selectedCategory.label : '…',
+                          accessibilityLabel: otherSelected ? `${selectedCategory.label}, outras categorias` : 'Outras categorias',
+                          icon: otherSelected ? selectedCategory.icon : undefined,
+                          iconSize: 20,
+                          iconColor: otherSelected ? selectedCategory.color : undefined,
+                          textColor: otherSelected ? selectedCategory.color : undefined,
+                          selected: otherSelected,
+                          grow: otherSelected,
+                          expanded: otherCategoriesOpen,
+                          onPress: () => setOtherCategoriesOpen((open) => !open),
+                        })}
+                      </View>
+                      {otherCategoriesOpen && (
+                        <View style={styles.list}>
+                          {otherCategories.map((item) => {
+                            const selected = item.id === categoryId;
+                            return (
+                              <TouchableOpacity
+                                key={item.id}
+                                disabled={isBusy}
+                                accessibilityRole="button"
+                                accessibilityLabel={item.label}
+                                accessibilityState={{ disabled: isBusy, selected }}
+                                style={[styles.listItem, selected && styles.segmentSelected]}
+                                activeOpacity={0.7}
+                                onPress={() => {
+                                  setActiveEditor(null);
+                                  setCategoryId(item.id);
+                                }}
+                              >
+                                <Ionicons name={item.icon} size={20} color={item.color} />
+                                <Text numberOfLines={1} style={[styles.listItemText, selected && { color: item.color }]}>{item.label}</Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      )}
+                    </View>
+                  )}
+
+                  {/* CRIAR — linha própria, alinhado à direita como nos detalhes */}
+
+                  <View style={styles.footer}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{
+                        disabled: !isFormValid || isBusy,
+                        busy: isSaving,
+                      }}
+                      accessibilityLabel={isSaving ? 'A guardar tarefa' : 'Criar tarefa'}
+                      style={[
+                        buttonStyles.floatingButton,
+                        styles.sheetActionButton,
+                        !isFormValid && styles.submitDisabled,
+                      ]}
+                      disabled={!isFormValid || isBusy}
+                      onPress={handleSave}
                     >
-                      {/* DATA */}
-
-                      <TouchableOpacity
-                        style={styles.actionPill}
-                        activeOpacity={0.7}
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Data: ${dateLabel}`}
-                        accessibilityState={{ disabled: isBusy, expanded: dateEditorVisible }}
-                        onPress={() => {
-                          setTimePickerVisible(false);
-                          setDateEditorVisible((value) => !value);
-                        }}
-                      >
-                        <Ionicons name="calendar-outline" size={16} color={colors.textSecondary} />
-
-                        <Text style={styles.actionText}>
-                          {dateLabel}
-                        </Text>
-                      </TouchableOpacity>
-
-                      {/* HORA */}
-
-                      <TouchableOpacity
-                        style={[styles.actionPill, timePickerVisible && styles.timePillOpen]}
-                        activeOpacity={0.7}
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Hora: ${timeLabel}`}
-                        accessibilityState={{ disabled: isBusy, expanded: timePickerVisible }}
-                        onPress={() => {
-                          setDateEditorVisible(false);
-                          setTimePickerVisible((value) => !value);
-                        }}
-                      >
-                        <Ionicons name="time-outline" size={16} color={colors.textSecondary} />
-
-                        <Text style={styles.actionText}>{timeLabel}</Text>
-                      </TouchableOpacity>
-
-                      {/* DURAÇÃO */}
-
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy }}
-                        accessibilityLabel={`Duração: ${formatDuration(duration)}`}
-                        style={styles.actionPill}
-                        activeOpacity={0.7}
-                        onPress={() => setDurationPickerVisible(true)}
-                      >
-                        <Ionicons name="timer-outline" size={15} color={colors.textSecondary} />
-
-                        <Text style={styles.actionText}>{formatDuration(duration)}</Text>
-                      </TouchableOpacity>
-
-                      {/* CATEGORIA */}
-
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy }}
-                        accessibilityLabel={`Categoria: ${selectedCategory.label}`}
-                        style={styles.iconButton}
-                        activeOpacity={0.7}
-                        onPress={() => setCategoryPickerVisible(true)}
-                      >
-                        <Ionicons
-                          name={selectedCategory.icon}
-                          size={16}
-                          color={selectedCategory.color}
-                        />
-                      </TouchableOpacity>
-
-                      {/* PRIORIDADE */}
-
-                      <TouchableOpacity
-                        disabled={isBusy}
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: isBusy }}
-                        accessibilityLabel={`Prioridade: ${selectedPriority.label}`}
-                        style={styles.iconButton}
-                        activeOpacity={0.7}
-                        onPress={() => setPriorityPickerVisible(true)}
-                      >
-                        <Ionicons name="flag-outline" size={16} color={selectedPriority.color} />
-                      </TouchableOpacity>
-                    </ScrollView>
-
-                    {isFormValid && (
-                      <TouchableOpacity
-                        accessibilityRole="button"
-                        accessibilityState={{
-                          disabled: isBusy,
-                          busy: isSaving,
-                        }}
-                        accessibilityLabel={isSaving ? 'A guardar tarefa' : 'Criar tarefa'}
-                        style={[buttonStyles.floatingButton, styles.sheetActionButton]}
-                        disabled={isBusy}
-                        onPress={handleSave}
-                      >
-                        <Ionicons
-                          name={isSaving ? 'hourglass-outline' : 'arrow-up'}
-                          size={22}
-                          color={colors.text}
-                        />
-                      </TouchableOpacity>
-                    )}
+                      <Ionicons
+                        name={isSaving ? 'hourglass-outline' : 'arrow-up'}
+                        size={22}
+                        color={isFormValid ? colors.text : colors.textFaint}
+                      />
+                    </TouchableOpacity>
                   </View>
                 </ScrollView>
               </Animated.View>
@@ -603,149 +684,6 @@ export default function CreateTaskModal({
         )}
       </Modal>
 
-      {/* ---------------------------------------------------
-          PICKER DURAÇÃO
-      --------------------------------------------------- */}
-
-      <Modal
-        visible={durationPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setDurationPickerVisible(false)}
-      >
-        <Pressable style={styles.pickerOverlay} onPress={() => setDurationPickerVisible(false)}>
-          <View style={styles.pickerCard}>
-            <Text style={styles.pickerTitle}>Duração</Text>
-
-            <ScrollView style={styles.pickerScroll} keyboardShouldPersistTaps="handled">
-              {DURATION_OPTIONS.map((item) => (
-                <TouchableOpacity
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: isBusy, selected: item === duration }}
-                  key={item}
-                  style={styles.pickerRow}
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    setDuration(item);
-
-                    setDurationPickerVisible(false);
-                  }}
-                >
-                  <Text
-                    style={[styles.pickerRowText, item === duration && styles.pickerRowTextActive]}
-                  >
-                    {formatDuration(item)}
-                  </Text>
-
-                  {item === duration && (
-                    <Ionicons name="checkmark" size={20} color={colors.selectionText} />
-                  )}
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* ---------------------------------------------------
-          PICKER PRIORIDADE
-      --------------------------------------------------- */}
-
-      <Modal
-        visible={priorityPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPriorityPickerVisible(false)}
-      >
-        <Pressable style={styles.pickerOverlay} onPress={() => setPriorityPickerVisible(false)}>
-          <View style={styles.pickerCard}>
-            <Text style={styles.pickerTitle}>Prioridade</Text>
-
-            {priorityOptions.map((item) => (
-              <TouchableOpacity
-                disabled={isBusy}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: isBusy, selected: item.id === priority }}
-                key={item.id ?? 'none'}
-                style={styles.pickerRow}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setPriority(item.id);
-                  setPriorityPickerVisible(false);
-                }}
-              >
-                <View style={styles.categoryLeft}>
-                  <Ionicons name="flag-outline" size={20} color={item.color} />
-                  <Text
-                    style={[
-                      styles.pickerRowText,
-                      item.id === priority && styles.pickerRowTextActive,
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </View>
-
-                {item.id === priority && (
-                  <Ionicons name="checkmark" size={20} color={colors.selectionText} />
-                )}
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* ---------------------------------------------------
-          PICKER CATEGORIA
-      --------------------------------------------------- */}
-
-      <Modal
-        visible={categoryPickerVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCategoryPickerVisible(false)}
-      >
-        <Pressable style={styles.pickerOverlay} onPress={() => setCategoryPickerVisible(false)}>
-          <View style={styles.pickerCard}>
-            <Text style={styles.pickerTitle}>Categoria</Text>
-
-            {categoryOptions.map((item) => (
-              <TouchableOpacity
-                disabled={isBusy}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: isBusy, selected: item.id === categoryId }}
-                key={item.id}
-                style={styles.categoryRow}
-                activeOpacity={0.7}
-                onPress={() => {
-                  setCategoryId(item.id);
-
-                  setCategoryPickerVisible(false);
-                }}
-              >
-                <View style={styles.categoryLeft}>
-                  <Ionicons name={item.icon} size={20} color={item.color} />
-
-                  <Text
-                    style={[
-                      styles.categoryText,
-
-                      item.id === categoryId && styles.categoryTextActive,
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </View>
-
-                {item.id === categoryId && (
-                  <Ionicons name="checkmark" size={20} color={colors.text} />
-                )}
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Pressable>
-      </Modal>
     </>
   );
 }
@@ -754,7 +692,7 @@ export default function CreateTaskModal({
    STYLES
 ------------------------------------------------------- */
 
-const createStyles = (colors) => {
+const createStyles = (colors, isDark) => {
   const sheetStyles = createTaskSheetStyles(colors);
   return StyleSheet.create({
     /* ---------------------------------------------------
@@ -783,211 +721,86 @@ const createStyles = (colors) => {
        INPUTS
     --------------------------------------------------- */
 
+    ...createSegmentStyles(colors, isDark),
+
+    /* ---------------------------------------------------
+       TÍTULO
+    --------------------------------------------------- */
+
     titleInput: {
-      minHeight: 46,
-
-      borderRadius: 12,
-
-      backgroundColor: colors.surfaceSoft,
-
-      paddingHorizontal: 12,
-
-      fontSize: 17,
-      fontWeight: '500',
-
+      minHeight: 48,
+      paddingVertical: 6,
+      fontSize: 20,
+      fontWeight: '700',
       color: colors.text,
-
-      marginBottom: 4,
-    },
-
-    descriptionInput: {
-      minHeight: 34,
-
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-
-      fontSize: 14,
-
-      color: colors.textSecondary,
     },
 
     /* ---------------------------------------------------
-       AÇÕES
+       LINHA — data, hora, duração, categoria, prioridade
     --------------------------------------------------- */
 
-    dateEditor: { marginTop: 8, marginBottom: 4 },
-
-    actionsSection: { marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
-    optionsScroll: { flex: 1 },
-
-    actionsRow: {
+    scheduleLine: {
+      marginTop: 4,
       flexDirection: 'row',
       alignItems: 'center',
-
-      gap: 5,
-
-      paddingRight: 3,
+      gap: 4,
     },
 
-    actionPill: {
-      height: 44,
-
-      paddingHorizontal: 9,
-
-      borderRadius: 10,
-
-      backgroundColor: colors.taskSheet.chipBackground,
-      borderWidth: 1,
-      borderColor: colors.taskSheet.chipBorder,
-
+    lineItem: {
+      minHeight: 44,
+      paddingHorizontal: 6,
+      borderRadius: 8,
       flexDirection: 'row',
       alignItems: 'center',
-
-      gap: 5,
+      gap: 4,
     },
 
-    timePillOpen: {
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.selection,
-    },
+    lineIconItem: { minWidth: 44, justifyContent: 'center' },
 
-    actionText: {
-      fontSize: 12,
-      fontWeight: '500',
+    lineItemOpen: { backgroundColor: colors.selectionSoft },
 
-      color: colors.textSecondary,
-    },
+    lineText: { fontSize: 15, fontWeight: '600', color: colors.text },
 
-    iconButton: {
-      width: 44,
-      height: 44,
+    dateText: { fontWeight: '700', color: colors.selection },
 
-      borderRadius: 10,
-
-      alignItems: 'center',
-      justifyContent: 'center',
-
-      backgroundColor: colors.taskSheet.chipBackground,
-      borderWidth: 1,
-      borderColor: colors.taskSheet.chipBorder,
-    },
+    lineTextOpen: { color: colors.selectionText },
 
     sheetActionButton: sheetStyles.actionButton,
 
-    /* ---------------------------------------------------
-       CRIAR
-    --------------------------------------------------- */
+    submitDisabled: { opacity: 0.6 },
 
-    saveButton: {
-      ...sheetStyles.button,
-      width: 42,
-      flexShrink: 1,
-      borderRadius: 25,
-      backgroundColor: colors.selection,
-    },
-
-    saveButtonDisabled: {
-      opacity: 0.4,
-      backgroundColor: colors.selection,
-    },
+    footer: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: 4 },
 
     /* ---------------------------------------------------
-       PICKERS
+       EDITORES
     --------------------------------------------------- */
 
-    pickerOverlay: {
-      flex: 1,
+    editorArea: { paddingVertical: 8, gap: 8 },
 
-      justifyContent: 'flex-end',
+    editorBar: { marginVertical: 8 },
 
-      backgroundColor: colors.taskSheet.backdrop,
-    },
-
-    pickerCard: {
-      backgroundColor: colors.taskSheet.surface,
-
-      borderTopLeftRadius: 20,
-
-      borderTopRightRadius: 20,
-
-      paddingHorizontal: 18,
-
-      paddingTop: 18,
-      paddingBottom: 24,
-    },
-
-    pickerTitle: {
-      fontSize: 17,
-
-      fontWeight: '700',
-
-      color: colors.text,
-
-      marginBottom: 10,
-    },
-
-    pickerScroll: {
-      maxHeight: 360,
-    },
-
-    pickerRow: {
-      minHeight: 48,
-
+    customDuration: {
+      alignSelf: 'flex-end',
+      minHeight: 44,
       flexDirection: 'row',
-
       alignItems: 'center',
-
-      justifyContent: 'space-between',
-
-      borderBottomWidth: StyleSheet.hairlineWidth,
-
-      borderBottomColor: colors.borderSoft,
+      gap: 6,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      backgroundColor: isDark ? colors.taskSheet.chipBackground : colors.surfaceMuted,
     },
 
-    pickerRowText: {
-      fontSize: 15,
-
-      color: colors.textSecondary,
-    },
-
-    pickerRowTextActive: {
-      fontWeight: '700',
-
+    customDurationInput: {
+      minWidth: 44,
+      minHeight: 44,
+      padding: 0,
+      textAlign: 'center',
+      fontSize: 16,
+      fontWeight: '600',
+      fontVariant: ['tabular-nums'],
       color: colors.text,
     },
 
-    categoryRow: {
-      minHeight: 50,
-
-      flexDirection: 'row',
-
-      alignItems: 'center',
-
-      justifyContent: 'space-between',
-
-      borderBottomWidth: StyleSheet.hairlineWidth,
-
-      borderBottomColor: colors.borderSoft,
-    },
-
-    categoryLeft: {
-      flexDirection: 'row',
-
-      alignItems: 'center',
-
-      gap: 12,
-    },
-
-    categoryText: {
-      fontSize: 15,
-
-      color: colors.textSecondary,
-    },
-
-    categoryTextActive: {
-      fontWeight: '700',
-
-      color: colors.text,
-    },
+    customDurationUnit: { fontSize: 14, color: colors.textSecondary },
   });
 };

@@ -109,9 +109,10 @@ test('paste toolbar follows the task-card column and keeps paste visually light'
   assert.match(homeStylesSource, /colors === lightColors[\s\S]*shadowOpacity: 0\.1/);
 });
 
-test('copy action is icon-only in the task header and has no success banner', () => {
-  assert.match(detailsSource, /style=\{styles\.copyHeaderButton\}/);
-  assert.match(detailsSource, /copyConfirmed \? 'checkmark' : 'copy-outline'/);
+test('copy lives in the header menu, confirms on the header glyph and has no success banner', () => {
+  assert.match(detailsSource, /style=\{styles\.menuHeaderButton\}/);
+  assert.match(detailsSource, /copyConfirmed \? 'checkmark' : 'ellipsis-horizontal'/);
+  assert.match(detailsSource, /label: 'Copiar tarefa', icon: 'copy-outline'/);
   assert.equal(detailsSource.includes('copyTaskText'), false);
   assert.equal(homeSource.includes("title: 'Tarefa copiada'"), false);
 });

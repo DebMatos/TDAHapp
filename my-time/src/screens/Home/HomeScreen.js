@@ -1022,6 +1022,9 @@ export default function TimelineScreen() {
         onStartTracking={detailsMode === 'edit' ? async () => {
           await handleTrackingAction(detailsTask.id, 'start');
         } : undefined}
+        onPauseTracking={detailsMode === 'edit' ? async () => {
+          await handleTrackingAction(detailsTask.id, 'pause');
+        } : undefined}
         onOpenSessionHistory={detailsMode === 'edit' ? () => {
           const task = detailsTask;
           setDetailsTask(null);

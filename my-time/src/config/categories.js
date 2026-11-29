@@ -4,7 +4,7 @@ export const MAX_FAVORITE_CATEGORIES = 5;
 export const DEFAULT_CATEGORIES = [
   { id: 'inbox', label: 'Caixa de entrada', icon: 'archive-outline', color: '#6B8296', favoriteOrder: 0, isSystem: true },
   { id: 'work', label: 'Trabalho', icon: 'briefcase-outline', color: '#C86D51', favoriteOrder: 1, isSystem: true },
-  { id: 'personal', label: 'Pessoal', icon: 'home-outline', color: '#D4975A', favoriteOrder: 2, isSystem: true },
+  { id: 'personal', label: 'Pessoal', icon: 'home-outline', color: '#B57D44', favoriteOrder: 2, isSystem: true },
   { id: 'exercise', label: 'Exercício', icon: 'barbell-outline', color: '#769379', favoriteOrder: 3, isSystem: true },
 ];
 const SYSTEM_CATEGORY_IDS = new Set(DEFAULT_CATEGORIES.map(category => category.id));
@@ -13,7 +13,32 @@ export const setRuntimeCategories = categories => { runtimeCategories = normaliz
 const LEGACY_CATEGORIES = {
   shopping: { id: 'shopping', label: 'Compras', icon: 'cart-outline', color: '#9580A1', archived: false },
 };
-export const CATEGORY_COLORS = ['#C86D51', '#769379', '#6B8296', '#D6A536', '#9580A1', '#D0816C', '#8C857B'];
+// Muted, earthy palette shown as two rows: warm tones, then cool tones.
+// Each light value has a lighter partner for the dark theme, like the system categories.
+const CATEGORY_PALETTE = [
+  ['#C86D51', '#E18A6D', 'Terracota'],
+  ['#BF6F63', '#E39C88', 'Coral'],
+  ['#B5717F', '#DDA2AF', 'Rosa velho'],
+  ['#A06F8A', '#C496AE', 'Ameixa'],
+  ['#B57D44', '#DDA878', 'Caramelo'],
+  ['#A9862C', '#E5C06A', 'Mostarda'],
+  ['#8C857B', '#ABA49A', 'Pedra'],
+  ['#82884A', '#AEB477', 'Oliva'],
+  ['#769379', '#91B296', 'Verde'],
+  ['#5F7D62', '#84A487', 'Musgo'],
+  ['#5E8C88', '#86B3AE', 'Petróleo'],
+  ['#6B8296', '#9AB0C3', 'Azul'],
+  ['#6E78A6', '#9AA3CC', 'Índigo'],
+  ['#9580A1', '#B7A0C5', 'Lavanda'],
+];
+export const CATEGORY_COLORS = CATEGORY_PALETTE.map(([light]) => light);
+// Spoken names for the palette; screen readers must never read hex values.
+export const CATEGORY_COLOR_NAMES = Object.fromEntries(CATEGORY_PALETTE.map(([light, , name]) => [light, name]));
+export const CATEGORY_DARK_COLORS = Object.fromEntries(CATEGORY_PALETTE.map(([light, dark]) => [light, dark]));
+const isDarkPalette = colors => colors.background === '#141412';
+// The stored color is the light value; the dark theme draws its lighter partner.
+export const themedCategoryColor = (color, colors = lightColors) =>
+  (isDarkPalette(colors) && CATEGORY_DARK_COLORS[String(color).toUpperCase()]) || color;
 export const CATEGORY_ICONS = [
   'home-outline', 'briefcase-outline', 'barbell-outline', 'book-outline', 'heart-outline', 'leaf-outline',
   'cafe-outline', 'musical-notes-outline', 'laptop-outline', 'code-slash-outline', 'layers-outline', 'star-outline',
@@ -51,10 +76,19 @@ export const getActiveCategoryOptions = categories => {
   return [...favorites, ...normalized.filter(category => !category.archived && !favoriteIds.has(category.id))
     .sort((a, b) => a.label.localeCompare(b.label, 'pt'))];
 };
+// Active categories that are not favorites, for the “…” choice in task forms.
+export const getOtherCategoryOptions = (categories, colors = lightColors) => {
+  const favoriteIds = new Set(getFavoriteCategories(categories).map(category => category.id));
+  return normalizeCategories(categories)
+    .filter(category => !category.archived && !favoriteIds.has(category.id))
+    .sort((a, b) => a.label.localeCompare(b.label, 'pt'))
+    .map(category => categoryAppearance(category, colors));
+};
 export const categoryAppearance = (category, colors = lightColors) => {
-  const themed = colors.categories?.[category.id];
-  return { ...category, color: themed?.color ?? category.color ?? colors.categories.inbox.color,
-    surface: themed?.surface ?? `${category.color ?? colors.categories.inbox.color}${colors.background === '#141412' ? '24' : '14'}` };
+  // The stored color always wins, system categories included, so editing it is visible
+  // everywhere; the theme only chooses the light value or its dark partner.
+  const color = themedCategoryColor(category.color ?? colors.categories.inbox.color, colors);
+  return { ...category, color, surface: `${color}${isDarkPalette(colors) ? '24' : '14'}` };
 };
 export const getCategoryOptions = (colors = lightColors, categories = runtimeCategories) =>
   getActiveCategoryOptions(categories).map(category => categoryAppearance(category, colors));
