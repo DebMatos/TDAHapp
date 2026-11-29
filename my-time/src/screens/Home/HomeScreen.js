@@ -30,7 +30,7 @@ import {
   snapMinutes,
 } from '../../utils/time';
 
-import {useNavigation} from '@react-navigation/native';
+import {useNavigation, useRoute} from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { getDateKey, isSameDay, addDays } from '../../utils/date';
@@ -58,6 +58,7 @@ import {
 import { getChronometerDurationMs } from '../../utils/trackingChronometer';
 import { getContextualTaskCountdowns } from '../../utils/taskCountdown';
 import { startMinuteClock } from '../../utils/minuteClock';
+import { dateFromKey } from '../../utils/agendaModel';
 import { getHomeScreenStyles } from './HomeScreen.styles';
 import { getFloatingButtonStyles } from '../../theme/styles/buttons.styles';
 import {
@@ -246,6 +247,7 @@ const calculateOverlapColumns = (tasks) => {
 
 export default function TimelineScreen() {
   const navigation = useNavigation();
+  const route = useRoute();
   const handleMenuPress = () => {
         navigation.openDrawer();
 
@@ -272,6 +274,10 @@ export default function TimelineScreen() {
   const [selectedTimelineDate, setSelectedTimelineDate] = useState(() =>
     getTimelineDate(new Date()),
   );
+  useEffect(() => {
+    const requestedDate = dateFromKey(route.params?.agendaDate);
+    if (requestedDate) setSelectedTimelineDate(requestedDate);
+  }, [route.params?.agendaDate, route.params?.agendaRequest]);
   const [goToNowRequest, setGoToNowRequest] = useState(0);
 
   const [timelineNow, setTimelineNow] = useState(Date.now());

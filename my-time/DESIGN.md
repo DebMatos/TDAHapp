@@ -96,7 +96,7 @@ saturation, mid lightness) and every tone reaches at least 3:1 against the light
 partner from the same table. The stored color is the only source of a category's
 appearance — system categories included, whose defaults are palette tones — so changing
 it updates the glyph in the category list, the task forms and the timeline cards at
-once. Card surfaces are derived from that color (8% alpha in light, 14% in dark); the
+once. Card surfaces are derived from that color as an opaque mix, never alpha, so the timeline grid never shows through (10% over white in light, 16% over the surface in dark); the
 `colors.categories` tokens remain only as the inbox fallback.
 
 Category management uses one scrollable screen on the `background` canvas, under the
@@ -123,6 +123,25 @@ color. There is no icon search. The footer holds a neutral “Arquivar” (or �
 text action on the left — archiving is reversible, so it never uses `danger` — and the
 shared 44 px ↑ submit on the right, disabled without a name. The same geometry and
 hierarchy are retained across themes.
+
+Agenda is the compact, gap-free companion to the 24-hour timeline. It shares the
+timeline's `surface` canvas and the centered 18 px header with a 1 px `borderSoft`
+bottom edge; the Próximas | Por data tabs use the shared segmented bar
+(`createSegmentStyles`), with only the selected tab lifted. It opens on
+“Próximas”, groups pending current/future work by the same 07:00–07:00 timeline day,
+and uses one minute clock for every contextual indicator. “Por data” reuses the
+authored inline calendar, includes completed and abandoned tasks, and offers a quiet
+route back to the selected timeline day. Cards are about 60 px, without shadows,
+borders or icon bubbles: the bare category icon, then two lines — the title and
+“09:00–10:00 · 1h” — over the category surface; the category is not repeated as text.
+Completed and abandoned states retain the timeline's neutral presentation. The
+distance indicator sits at the end of the schedule line and follows the timeline:
+the task in progress shows a small `now` dot, the hourglass and “Faltam …” in
+selectionText; the nearest future task shows “Daqui a …” in selectionText; others
+stay muted. There are no side bars or filled pills. Quiet indicators appear only in
+today's section, because later sections already name their day; the current and the
+next task always keep theirs. Empty
+states use the theme mascot with neutral copy and never imply inactivity or failure.
 
 The Notificações screen (drawer item “Notificações”) asks one question at a time to
 keep cognitive load low. It shares the timeline's `surface` canvas, with a centered
@@ -375,19 +394,30 @@ keyboard submit can explicitly complete a short valid input.
 
 Task execution uses one borderless section after the task properties, separated by
 a hairline. Every edited task shows a clock row with the dynamically summed recorded
-time and a chevron to the read-only session history. Starting or continuing lives in
+time and a chevron to the session history. Starting or continuing lives in
 the quick actions row: “Iniciar” without sessions, “Continuar” with history, or
 “Pausar” while active. Completed tasks omit execution actions and show only a
 neutral natural-language comparison below the recorded total. The section never
 repeats planned duration and uses no status color, card background or outline.
 
-The session-history screen groups unique sessions chronologically by local civil
-date and renders each one as a simple aligned time-and-duration row, without bullets,
-cards, per-row dividers, or a repeated footer total. Session start and end timestamps
+The session-history screen (“Sessões”) uses the surface canvas with the shared
+centered 18 px header. The task title sits small and secondary; the recorded total is
+the one large number, followed on the same line by “registado • previsto …” in muted
+text, and completed tasks add the neutral comparison below. Sessions are grouped by
+local civil date, labelled “Hoje”, “Ontem” or the date in a muted caption, and each
+renders as a borderless 44 px row: start → end on the left, duration right-aligned,
+tabular figures, no bullets, cards, per-row dividers or repeated footer total.
+Session start and end timestamps
 are rounded independently to the nearest minute in the shared session model; the
 individual duration is their difference and the task total is the direct sum of
 those durations. The same rounded endpoints drive the visible times, TaskDetails,
 the active tracker, and history totals while persisted timestamps remain unchanged.
-Open sessions use the current instant as their end. The screen is read-only, uses
-neutral typography in light and dark themes, and provides loading, empty and safe
-local-read failure states.
+Open sessions use the current instant as their end and show “→ ● agora” with the
+`now` dot; they cannot be edited and show no edit affordance. Tapping a closed session
+expands it in place without a background tint or color change (its times turn bold): a
+segmented Início | Fim bar picks which endpoint the single inline time picker edits,
+an end before the start is announced as the next day, and the footer holds a quiet
+“Apagar” text action on the left and the ↑ save button on the right. Apagar swaps the
+footer for an inline “Apagar esta sessão?” confirmation with Cancelar and a danger
+Apagar; tapping the row again closes without saving. Loading, empty and safe
+local-read failure states stay neutral in light and dark themes.

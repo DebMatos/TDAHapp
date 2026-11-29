@@ -14,6 +14,7 @@ import SyncStatusScreen from './src/screens/SyncStatusScreen';
 import NotificationSettingsScreen from './src/screens/NotificationSettingsScreen';
 import TaskSessionHistoryScreen from './src/screens/TaskSessionHistoryScreen';
 import CategoryManagementScreen from './src/screens/CategoryManagementScreen';
+import AgendaScreen from './src/screens/AgendaScreen';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { CategoryProvider } from './src/data/CategoryContext';
 import { setCategoryRepositoryUser, setCategorySyncState, syncCategories } from './src/data/categoryRepository';
@@ -262,6 +263,7 @@ function AppContent() {
               }}
             >
               <Drawer.Screen name="Home" component={HomeScreen} />
+              <Drawer.Screen name="Agenda" component={AgendaScreen} />
               <Drawer.Screen name="SyncStatus" component={SyncStatusScreen} />
               <Drawer.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
               <Drawer.Screen name="TaskSessionHistory" component={TaskSessionHistoryScreen} />

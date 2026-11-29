@@ -62,6 +62,16 @@ export function DrawerNavContent(props) {
         </View>
         <TouchableOpacity
           style={styles.navItem}
+          onPress={() => props.navigation.navigate('Agenda')}
+          accessibilityRole="button"
+          accessibilityLabel="Abrir agenda"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="calendar-outline" size={20} color={colors.textSecondary} />
+          <Text style={[styles.navItemText, { color: colors.text }]}>Agenda</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => props.navigation.navigate('Categories')}
           accessibilityRole="button"
           accessibilityLabel="Gerir categorias"
