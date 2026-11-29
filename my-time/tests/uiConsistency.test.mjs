@@ -63,9 +63,12 @@ function drawer({ setThemeMode = async () => {}, signOut = async () => ({ error:
   const CustomThemeToggle = new Function('React', 'useState', 'useRef', 'useEffect', 'useTheme', 'Pressable', 'View', 'Text', 'StyleSheet', 'Animated', 'Feather', `${toggleCode};return CustomThemeToggle;`)(
     React, useState, useRef, () => {}, () => ({ colors, isDark: false, setThemeMode }), 'toggle', 'view', 'text', { create: x => x },
     { Value: class { interpolate() {} }, View: 'animated' }, 'icon');
-  const component = new Function('React', 'useState', 'View', 'Text', 'Image', 'require', 'TouchableOpacity', 'StyleSheet', 'DrawerContentScrollView', 'Ionicons', 'useTheme', 'supabase', 'SafeAreaView', 'TaskBanner', 'CustomThemeToggle', `${compiled};return DrawerNavContent;`)(
-    React, useState, 'view', 'text', 'image', path => path, 'button', { create: x => x, hairlineWidth: 1 }, 'scroll', 'icon',
-    () => ({ colors, themeMode: 'light', setThemeMode, isDark: false }), { auth: { signOut } }, 'safe', 'banner', CustomThemeToggle);
+  const sync = { TASK_SYNC_PRESENTATIONS: { synced: { icon: 'cloud-check-outline', title: 'Tudo sincronizado' }, checking: { icon: 'cloud-outline', title: 'A verificar' } } };
+  const component = new Function('React', 'useState', 'useEffect', 'View', 'Text', 'Image', 'require', 'TouchableOpacity', 'StyleSheet', 'DrawerContentScrollView', 'Ionicons', 'MaterialCommunityIcons', 'useTheme', 'supabase', 'SafeAreaView', 'TaskBanner', 'CustomThemeToggle',
+    'getTaskSyncState', 'subscribeTaskSyncStatus', 'getQueuePresentation', 'TASK_SYNC_PRESENTATIONS', `${compiled};return DrawerNavContent;`)(
+    React, useState, () => {}, 'view', 'text', 'image', path => path, 'button', { create: x => x, hairlineWidth: 1 }, 'scroll', 'icon', 'icon',
+    () => ({ colors, themeMode: 'light', setThemeMode, isDark: false }), { auth: { signOut } }, 'safe', 'banner', CustomThemeToggle,
+    () => 'synced', () => () => {}, () => ({ label: '' }), sync.TASK_SYNC_PRESENTATIONS);
   const render = () => { cursor = 0; return flatten(component({})); };
   return {
     nodes: render,
@@ -199,4 +202,15 @@ test('all form buttons expose disabled state and all fields stop editing during 
     };
     scan(tree);
   }
+});
+
+test('drawer: Agenda first, settings grouped, sync is a status line above sign out', () => {
+  const nodes = drawer().nodes();
+  const texts = nodes.filter(node => node.type === 'text').map(node => node.children.flat(Infinity).join(''));
+  const order = ['Agenda', 'DEFINIÇÕES', 'Categorias', 'Notificações', 'Tema', 'A verificar', 'Terminar sessão']
+    .map(label => texts.indexOf(label));
+  assert.ok(order.every(index => index >= 0), texts.join(' | '));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
+  assert.ok(!texts.includes('Sincronização'), 'sync is no longer a menu item');
+  assert.ok(nodes.some(node => node.props.accessibilityLabel === 'Sincronização: A verificar. Abrir detalhes'));
 });

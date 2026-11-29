@@ -1927,7 +1927,7 @@ const createStyles = (colors, isDark) => {
 
     /* HEADER MENU — rare and destructive actions */
 
-    menuDismiss: { ...StyleSheet.absoluteFillObject },
+    menuDismiss: { ...StyleSheet.absoluteFill },
 
     menu: {
       position: 'absolute',

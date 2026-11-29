@@ -116,5 +116,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stop: { borderWidth: 1, overflow: 'hidden' },
-  stopFill: { ...StyleSheet.absoluteFillObject, opacity: 0.16 },
+  stopFill: { ...StyleSheet.absoluteFill, opacity: 0.16 },
 });

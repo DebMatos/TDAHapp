@@ -74,6 +74,15 @@ state, with theme tokens providing supporting color. Retry lives only on this
 screen, remains disabled offline or while busy, and keeps its dimensions stable.
 The screen is reachable from both the summary overlay and the navigation drawer.
 
+The navigation drawer separates where people go from what they configure, without a
+submenu. Agenda comes first as the only main destination besides the timeline (22 px
+icon in `text`, 16 px bold label). A muted “DEFINIÇÕES” caption groups Categorias,
+Notificações and the Tema row with its switch (20 px `textMuted` icons, 15 px medium
+labels). Sync is a status, not a destination: the footer shows one quiet line with the
+current sync icon and label (“Tudo sincronizado”, “2 alterações por enviar”, “Sem
+Internet”…) in `textMuted` that opens the sync screen, turning `danger` and bold only
+in the error state, above “Terminar sessão”.
+
 In development builds, the synchronization screen shows an expandable diagnostic
 history below the retry action. It keeps up to 40 entries in memory and retains
 in-progress attempts as newer events arrive. Details show operation identifiers,

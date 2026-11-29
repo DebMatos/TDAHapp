@@ -5,7 +5,7 @@ export const TASK_DETAILS_HEIGHT_RATIO = 0.78;
 // Shared presentation only. Each sheet keeps its own height and gesture logic.
 export const createTaskSheetStyles = (colors) => StyleSheet.create({
   overlay: { flex: 1 },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.taskSheet.backdrop },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: colors.taskSheet.backdrop },
   surface: {
     backgroundColor: colors.taskSheet.surface,
     borderTopLeftRadius: 22,

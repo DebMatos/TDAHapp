@@ -707,7 +707,7 @@ const createStyles = (colors, isDark) => {
     topBar: sheetStyles.topBar,
     dragZone: { ...sheetStyles.dragZone, height: 44 },
     expandHandle: {
-      ...StyleSheet.absoluteFillObject,
+      ...StyleSheet.absoluteFill,
       alignItems: 'center',
       justifyContent: 'center',
     },

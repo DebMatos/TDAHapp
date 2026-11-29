@@ -6,7 +6,7 @@ const baseStyles = StyleSheet.create({
   safe: { flex: 1 },
   timelineViewport: { flex: 1, position: 'relative', marginTop: 2 },
   timelineCanvas: { position: 'relative' },
-  timelineActionDismiss: { ...StyleSheet.absoluteFillObject, zIndex: 110 },
+  timelineActionDismiss: { ...StyleSheet.absoluteFill, zIndex: 110 },
   timelineActionBar: {
     position: 'absolute', zIndex: 111, height: 48, padding: 4, borderRadius: 16,
     flexDirection: 'row', alignItems: 'center',
