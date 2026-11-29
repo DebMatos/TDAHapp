@@ -24,6 +24,38 @@ const describeLead = lead => {
 export const reminderVersion = task =>
   JSON.stringify([task.id, task.date, task.startTime, task.durationMinutes, task.updatedAt]);
 
+// Aviso na hora exata de início, com a ação "Começar" que cria a sessão.
+export function startPlan(task, now, userId, kind) {
+  const plan = reminderPlan(task, 0, now, userId, kind);
+  if (!plan) return null;
+  return {
+    ...plan,
+    content: { ...plan.content, body: 'Está na hora. Vais começar?' },
+  };
+}
+
+// Aviso "Já acabaste?" para a sessão em curso. Conta o tempo já registado
+// noutras sessões, para que retomar uma tarefa não reinicie o previsto.
+export const minimumEndMinutes = 5;
+export function endPlan(task, session, previousMs, snoozeUntil, now, userId, kind) {
+  if (!task || !session || session.endedAt !== null || session.taskId !== task.id) return null;
+  if (task.status !== 'pending' || !task.durationMinutes) return null;
+  const remainingMs = Math.max(minimumEndMinutes * 60_000,
+    task.durationMinutes * 60_000 - Math.max(0, previousMs));
+  const fireAt = snoozeUntil ?? Date.parse(session.startedAt) + remainingMs;
+  if (!Number.isFinite(fireAt) || fireAt <= now) return null;
+  const key = JSON.stringify([kind, userId, session.id, fireAt, task.title]);
+  return {
+    key, fireAt, taskId: task.id, plannedAt: session.startedAt,
+    content: {
+      title: task.title,
+      body: snoozeUntil ? 'Ainda estás nisto?' : 'O tempo previsto acabou. Já acabaste?',
+      categoryIdentifier: kind,
+      data: { kind, key, userId, taskId: task.id, sessionId: session.id, fireAt },
+    },
+  };
+}
+
 export function reminderPlan(task, lead, now, userId, kind) {
   if (task.status !== 'pending' || !task.date || !task.startTime || !task.durationMinutes) return null;
   const fireAt = new Date(`${task.date}T${task.startTime}:00`).getTime() - lead * 60_000;

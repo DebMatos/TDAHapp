@@ -9,6 +9,7 @@ const toDatabase = (session, userId) => {
     task_id: normalized.taskId,
     started_at: normalized.startedAt,
     ended_at: normalized.endedAt,
+    deleted_at: normalized.deletedAt,
   };
 };
 
@@ -17,12 +18,13 @@ const fromDatabase = (row) => normalizeTaskSession({
   taskId: row.task_id,
   startedAt: row.started_at,
   endedAt: row.ended_at,
+  deletedAt: row.deleted_at ?? null,
 });
 
 export const loadRemoteSessions = async (userId, signal) => {
   const { data, error } = await runSyncRequest(userId, signal, () => syncDataClient
     .from('task_sessions')
-    .select('id, task_id, started_at, ended_at')
+    .select('id, task_id, started_at, ended_at, deleted_at')
     .eq('user_id', userId));
   if (error) throw error;
   return (data ?? []).map(fromDatabase);

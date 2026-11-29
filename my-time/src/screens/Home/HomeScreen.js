@@ -374,6 +374,17 @@ export default function TimelineScreen() {
     return () => { mounted = false; };
   }, [refreshTracking]);
 
+  // A sessão pode ter sido iniciada pelo aviso "Vais começar?" em segundo plano.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      refreshTracking().catch((error) => {
+        console.warn('[Tracking] Falha ao recuperar sessão:', error);
+      });
+    });
+    return () => subscription.remove();
+  }, [refreshTracking]);
+
   useEffect(() => {
     if (!activeSession) return;
     const interval = setInterval(() => setTrackingNow(Date.now()), 1000);

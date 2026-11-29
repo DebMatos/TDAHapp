@@ -6,6 +6,7 @@ create table if not exists public.task_sessions (
   task_id text not null,
   started_at timestamptz not null,
   ended_at timestamptz,
+  deleted_at timestamptz,
   constraint task_sessions_valid_interval check (ended_at is null or ended_at >= started_at)
 );
 
@@ -32,3 +33,6 @@ create policy "Users can update own task sessions"
 create policy "Users can delete own task sessions"
   on public.task_sessions for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+-- Migração para bases já criadas: apagar sessões a partir do histórico.
+alter table public.task_sessions add column if not exists deleted_at timestamptz;

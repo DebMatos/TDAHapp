@@ -125,7 +125,7 @@ export const mergeRemoteSessions = (remoteSessions, userId) => enqueue(async con
   const state = await readState(context);
   const merged = new Map(state.sessions.map((item) => [item.id, item]));
   const pending = new Set(state.pendingIds);
-  const localActive = state.sessions.find((item) => item.endedAt === null);
+  const localActive = state.sessions.find((item) => item.endedAt === null && !item.deletedAt);
   for (const item of remote) {
     const previous = merged.get(item.id);
     // Uma pausa confirmada remotamente nunca deve ser desfeita por um início antigo.
@@ -135,6 +135,10 @@ export const mergeRemoteSessions = (remoteSessions, userId) => enqueue(async con
       continue;
     }
     if (pending.has(item.id)) continue;
+    // Uma sessão apagada noutro dispositivo fica apagada aqui.
+    if (item.deletedAt) { merged.set(item.id, item); continue; }
+    // E uma apagada aqui não volta por causa de uma cópia remota antiga.
+    if (previous?.deletedAt) continue;
     // Não importar uma segunda sessão ativa de outro dispositivo.
     if (item.endedAt === null && localActive && localActive.id !== item.id) continue;
     // Não reabrir uma sessão já fechada localmente.
