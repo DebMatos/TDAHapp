@@ -15,7 +15,7 @@ const compiled = babel.transformSync(source, {
   configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-react-jsx'],
 }).code;
 
-function mount(colors, permissionValue = 'blocked') {
+function mount(colors, permissionValue = 'blocked', stored = plan.defaultReminderPreferences) {
   const slots = [];
   const writes = [];
   let cursor = 0;
@@ -40,7 +40,7 @@ function mount(colors, permissionValue = 'blocked') {
     StyleSheet: { create: value => value },
     remindersSupported: true,
     getReminderPermission: async () => permissionValue,
-    readReminderPreferences: async () => plan.defaultReminderPreferences,
+    readReminderPreferences: async () => stored,
     saveReminderPreferences: async value => writes.push(value),
     ...Object.fromEntries(['View', 'Text', 'ScrollView', 'Switch', 'TextInput', 'TouchableOpacity', 'SafeAreaView', 'Ionicons'].map(name => [name, name])),
   };
@@ -54,58 +54,82 @@ function mount(colors, permissionValue = 'blocked') {
 }
 
 for (const [theme, colors] of Object.entries({ light: themes.lightColors, dark: themes.darkColors })) {
-  test(theme + ': direct editing, shortcuts, units and permission recovery', async () => {
+  test(theme + ': presets, custom lead, units and permission recovery', async () => {
     const ui = mount(colors);
     await Promise.resolve();
-    assert.equal(ui.control('TextInput').value, '15');
-    assert.equal(ui.control('TextInput').keyboardType, 'number-pad');
     assert.deepEqual(ui.control('Switch').trackColor, {
       false: colors.surfaceMuted,
       true: colors.selectionSoft,
     });
     assert.equal(ui.control('Switch').thumbColor, colors.selection);
     assert.equal(ui.control('Switch').ios_backgroundColor, colors.surfaceMuted);
-    assert.ok(ui.render().some(node => node.children.includes('Avisos de tarefas')));
-    assert.equal(ui.render().some(node => node.children.includes('Notificações de tarefas')), false);
+    assert.ok(ui.render().some(node => node.children.includes('Notificações')));
+    assert.equal(ui.render().some(node => node.children.includes('Definições')), false);
+    assert.ok(ui.render().some(node => node.children.includes('Avisar antes das tarefas')));
+
+    assert.equal(ui.button('15 minutos').props.accessibilityState.checked, true);
+    assert.equal(ui.button('5 minutos').props.accessibilityState.checked, false);
+    assert.equal(ui.button('1 dia'), undefined);
+    assert.equal(ui.render().some(node => node.type === 'TextInput'), false);
+
+    ui.button('1 hora').props.onPress();
+    assert.deepEqual(ui.writes.at(-1), { enabled: true, lead: 60, unit: 'hours' });
+    assert.equal(ui.button('1 hora').props.accessibilityState.checked, true);
+
+    await ui.button('Abrir definições do sistema').props.onPress();
+    assert.equal(ui.settingsOpened(), true);
+
+    const writesBeforeCustom = ui.writes.length;
+    ui.button('Outro…').props.onPress();
+    assert.equal(ui.writes.length, writesBeforeCustom);
+    assert.equal(ui.button('Outro…').props.accessibilityState.checked, true);
+    assert.equal(ui.button('1 hora').props.accessibilityState.checked, false);
+    assert.equal(ui.control('TextInput').value, '1');
+    assert.equal(ui.control('TextInput').keyboardType, 'number-pad');
     const leadControl = ui.render().find(node => node.type === 'View'
       && Array.isArray(node.props.style)
       && node.props.style[0]?.borderRadius === 12
       && node.props.style[0]?.padding === 4);
     assert.equal(leadControl.props.style[1].backgroundColor,
       theme === 'dark' ? colors.surfaceSoft : colors.surfaceMuted);
-    const selectedUnit = ui.button('Minutos');
+    const selectedUnit = ui.button('Horas');
     assert.equal(selectedUnit.props.style[1].backgroundColor,
       theme === 'dark' ? colors.selectionSoft : colors.selection);
-    const selectedUnitLabel = ui.render().find(node => node.type === 'Text'
-      && node.children.includes('Minutos'));
+    const selectedUnitLabel = ui.render().find(node => node.type === 'Text' && node.children.includes('Horas'));
     assert.equal(selectedUnitLabel.props.style.color,
       theme === 'dark' ? colors.selectionText : colors.surface);
-    assert.equal(ui.button('15 min').props.accessibilityState.selected, true);
-    await ui.button('Abrir definições do sistema').props.onPress();
-    assert.equal(ui.settingsOpened(), true);
-    ui.button('1 hora').props.onPress();
-    assert.equal(ui.control('TextInput').value, '1');
-    assert.equal(ui.button('Horas').props.accessibilityState.checked, true);
+
     ui.button('Dias').props.onPress();
     assert.deepEqual(ui.writes.at(-1), { enabled: true, lead: 1440, unit: 'days' });
     ui.control('TextInput').onChangeText('2');
     ui.control('TextInput').onEndEditing();
     assert.deepEqual(ui.writes.at(-1), { enabled: true, lead: 2880, unit: 'days' });
-    assert.equal(ui.button('1 dia').props.accessibilityState.selected, false);
-    ui.button('Minutos').props.onPress();
     ui.control('TextInput').onChangeText('0');
     const writesBefore = ui.writes.length;
     ui.control('TextInput').onEndEditing();
     assert.equal(ui.writes.length, writesBefore);
+
+    ui.button('5 minutos').props.onPress();
+    assert.deepEqual(ui.writes.at(-1), { enabled: true, lead: 5, unit: 'minutes' });
+    assert.equal(ui.render().some(node => node.type === 'TextInput'), false);
+
     ui.control('Switch').onValueChange(false);
-    assert.equal(ui.control('TextInput').editable, false);
     assert.equal(ui.control('Switch').thumbColor, colors.textMuted);
     assert.equal(ui.writes.at(-1).enabled, false);
+    assert.equal(ui.button('5 minutos'), undefined);
     ui.control('Switch').onValueChange(true);
-    assert.equal(ui.control('TextInput').editable, true);
     assert.equal(ui.control('Switch').thumbColor, colors.selection);
+    assert.equal(ui.button('5 minutos').props.accessibilityState.checked, true);
   });
 }
+
+test('a saved non-preset lead opens the custom editor', async () => {
+  const ui = mount(themes.lightColors, 'granted', { enabled: true, lead: 2880, unit: 'days' });
+  await Promise.resolve();
+  assert.equal(ui.button('Outro…').props.accessibilityState.checked, true);
+  assert.equal(ui.control('TextInput').value, '2');
+  assert.equal(ui.button('Dias').props.accessibilityState.checked, true);
+});
 
 test('permission recovery is hidden when system authorization is already granted', async () => {
   const ui = mount(themes.lightColors, 'granted');

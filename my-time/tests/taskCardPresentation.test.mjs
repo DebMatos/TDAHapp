@@ -92,8 +92,10 @@ for (const [name, colors] of [['light', lightColors], ['dark', darkColors]]) {
           const root = flattenStyle(tree.props.style);
           assert.equal(root.top, 120);
           assert.equal(root.height, height);
-          assert.equal(root.backgroundColor, status === 'pending' ? colors.categories[categoryId].surface : colors.taskCardNeutral);
-          assert.ok(nodes(tree).some(node => flattenStyle(node.props.style).backgroundColor === colors.categories[categoryId].color));
+          // The card follows the category's own (stored, theme-adapted) color, never a fixed token.
+          const appearance = getCategory(categoryId, colors);
+          assert.equal(root.backgroundColor, status === 'pending' ? appearance.surface : colors.taskCardNeutral);
+          assert.ok(nodes(tree).some(node => flattenStyle(node.props.style).backgroundColor === appearance.color));
           const open = nodes(tree).find(node => node.props.accessibilityRole === 'button');
           assert.match(open.props.accessibilityLabel, /Abrir tarefa Example/);
           assert.ok(open.props.accessibilityLabel.includes(getCategory(categoryId, colors).label));

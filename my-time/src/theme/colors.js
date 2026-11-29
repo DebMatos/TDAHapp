@@ -1,7 +1,7 @@
 const categoryColors = {
   inbox: '#6B8296',
   work: '#C86D51',
-  personal: '#D4975A',
+  personal: '#B57D44',
   exercise: '#769379',
   shopping: '#9580A1',
 };
@@ -113,7 +113,7 @@ export const darkColors = {
   categories: {
     inbox: { color: '#9AB0C3', surface: '#293139' },
     work: { color: '#E18A6D', surface: '#382923' },
-    personal: { color: '#E2B17A', surface: '#382F24' },
+    personal: { color: '#DDA878', surface: '#382F24' },
     exercise: { color: '#91B296', surface: '#29332C' },
     shopping: { color: '#B7A0C5', surface: '#332D38' },
   },

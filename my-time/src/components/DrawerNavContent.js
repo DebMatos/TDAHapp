@@ -62,6 +62,16 @@ export function DrawerNavContent(props) {
         </View>
         <TouchableOpacity
           style={styles.navItem}
+          onPress={() => props.navigation.navigate('Categories')}
+          accessibilityRole="button"
+          accessibilityLabel="Gerir categorias"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="pricetags-outline" size={20} color={colors.textSecondary} />
+          <Text style={[styles.navItemText, { color: colors.text }]}>Categorias</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => props.navigation.navigate('SyncStatus')}
           accessibilityRole="button"
           accessibilityLabel="Abrir estado da sincronização"
@@ -76,8 +86,8 @@ export function DrawerNavContent(props) {
           accessibilityRole="button"
           activeOpacity={0.7}
         >
-          <Ionicons name="settings-outline" size={20} color={colors.textSecondary} />
-          <Text style={[styles.navItemText, { color: colors.text }]}>Definições</Text>
+          <Ionicons name="notifications-outline" size={20} color={colors.textSecondary} />
+          <Text style={[styles.navItemText, { color: colors.text }]}>Notificações</Text>
         </TouchableOpacity>
       </DrawerContentScrollView>
       {/* <Rodapé do Menu (Terminar Sessão) */}

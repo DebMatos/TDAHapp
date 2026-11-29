@@ -38,3 +38,19 @@ test('paused session freezes and resumed session continues the accumulated total
   }];
   assert.equal(chronometer.getChronometerDurationMs(resumed, 't1', '2026-11-20T10:05:07.000Z'), 17_000);
 });
+
+test('remaining estimate bar decreases from full to empty and clamps after overrun', () => {
+  const remaining = chronometer.getRemainingEstimateFraction;
+  assert.equal(remaining(0, 90), 1);
+  assert.equal(remaining(45 * 60 * 1000, 90), 0.5);
+  assert.equal(remaining(90 * 60 * 1000, 90), 0);
+  assert.equal(remaining(120 * 60 * 1000, 90), 0);
+  assert.equal(remaining(11 * 1000, 0), null);
+  assert.equal(remaining(11 * 1000, undefined), null);
+});
+
+test('estimate label reads like the active bar copy', () => {
+  assert.equal(chronometer.formatEstimate(90), '1h 30m');
+  assert.equal(chronometer.formatEstimate(120), '2h');
+  assert.equal(chronometer.formatEstimate(45), '45 min');
+});

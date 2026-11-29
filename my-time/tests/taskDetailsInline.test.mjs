@@ -13,7 +13,7 @@ const clean = source => source.replace(/import\s+[\s\S]*?\sfrom\s*['"][^'"]+['"]
 const categories = new Function('lightColors', `${clean(read('config/categories.js'))}; return { getCategory, getCategoryOptions };`)(lightColors);
 const compiled = babel.transformSync(clean(read('components/modals/TaskDetailsModal.js')), { configFile: false, babelrc: false, plugins: ['@babel/plugin-transform-react-jsx'] }).code;
 const nodes = tree => !tree || typeof tree !== 'object' ? [] : [tree, ...tree.children.flat(Infinity).flatMap(nodes)];
-function harness(colors = lightColors, overrides = {}) {
+function harness(colors = lightColors, overrides = {}, categoryContext = {}) {
   const slots = []; let cursor = 0;
   const layouts = [], effects = [], listeners = {}, geometry = [];
   const useState = initial => {
@@ -32,6 +32,7 @@ function harness(colors = lightColors, overrides = {}) {
     requestAnimationFrame: fn => fn(),
     useLayoutEffect: fn => layouts.push(fn),
     useTheme: () => ({ colors, isDark: colors === darkColors }), useSafeAreaInsets: () => ({ top: 24, bottom: 24 }), ...dates,
+    useCategories: () => ({ favoriteCategories: categories.getCategoryOptions(colors), resolveCategory: id => categories.getCategory(id, colors), ...categoryContext }),
     getFloatingButtonStyles: () => ({ floatingButton: {} }), KeyboardAvoidingView: 'keyboardAvoiding',
     formatTimeInput: times.formatTimeInput, isValidTime: times.isValidTime, ...categories,
     formatTrackingMinutes: minutes => `${Math.max(0, Math.round(minutes))} min`,
@@ -44,7 +45,7 @@ function harness(colors = lightColors, overrides = {}) {
       addListener: (event, fn) => { listeners[event] = fn; return { remove() { delete listeners[event]; } }; } },
     PanResponder: { create: () => ({ panHandlers: {} }) }, Platform: { OS: 'android' },
     StyleSheet: { create: x => x, hairlineWidth: 1 },
-    createTaskSheetStyles: () => ({}), TASK_DETAILS_HEIGHT_RATIO: 0.78,
+    createTaskSheetStyles: () => ({}), createSegmentStyles: () => ({}), TASK_DETAILS_HEIGHT_RATIO: 0.78,
     Modal: 'modal', Pressable: 'pressable', ScrollView: 'scroll', Text: 'text',
     TextInput: 'input', TouchableOpacity: 'button', View: 'view', Ionicons: 'icon', TaskBanner: 'banner', InlineDatePicker: 'calendar', InlineTimePicker: 'timePicker',
   };
@@ -79,13 +80,14 @@ for (const [theme, colors] of [['light', lightColors], ['dark', darkColors]]) {
   test(`${theme}: details open in reading state and selectors close after selection without saving`, () => {
     const h = harness(colors);
     assert.equal(h.render().filter(n => n.type === 'input').length, 0);
-    for (const [field, option] of [['categoria', 'Trabalho'], ['prioridade', 'Alta'], ['estado', 'Concluída']]) {
+    for (const [field, option] of [['categoria', 'Trabalho'], ['prioridade', 'Alta']]) {
       h.button(`Editar ${field}`).props.onPress();
       h.button(option).props.onPress();
       assert.ok(h.button(`Editar ${field}`));
       assert.equal(h.render().some(n => n.type === 'button' && n.props.accessibilityLabel === option), false);
     }
     assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Editar repetição'), false);
+    assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Editar estado'), false);
     assert.equal(h.saved.length, 0);
   });
 }
@@ -126,6 +128,45 @@ test('a time selection updates the details draft and closes without saving the t
   assert.equal(h.timePicker(), undefined);
   assert.equal(h.saved.length, 0);
 });
+test('edit details expose copy through the header menu without changing or saving the task', () => {
+  let copies = 0;
+  const h = harness(lightColors, { onCopy: () => { copies += 1; } });
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Copiar tarefa'), false);
+  h.button('Mais ações').props.onPress();
+  h.button('Copiar tarefa').props.onPress();
+  assert.equal(copies, 1);
+  assert.equal(h.saved.length, 0);
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Copiar tarefa'), false);
+  const confirmed = h.button('Tarefa copiada');
+  assert.ok(confirmed.children.some(child => child?.props?.name === 'checkmark'));
+});
+test('delete asks for confirmation inside the header menu', async () => {
+  let deletes = 0;
+  const h = harness(lightColors, { onDelete: async () => { deletes += 1; } });
+  h.button('Mais ações').props.onPress();
+  h.button('Apagar tarefa').props.onPress();
+  assert.equal(deletes, 0);
+  h.button('Cancelar').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Confirmar apagar tarefa'), false);
+  h.button('Mais ações').props.onPress();
+  h.button('Apagar tarefa').props.onPress();
+  h.button('Confirmar apagar tarefa').props.onPress();
+  await Promise.resolve();
+  assert.equal(deletes, 1);
+});
+test('abandon from the menu saves the draft as abandoned', async () => {
+  const h = harness();
+  h.button('Mais ações').props.onPress();
+  await h.button('Abandonar tarefa').props.onPress();
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0].status, 'abandoned');
+});
+test('create details have no quick actions or header menu', () => {
+  const h = harness(lightColors, { mode: 'create', onCopy() {}, onDelete: async () => {}, onStartTracking() {} });
+  for (const label of ['Mais ações', 'Concluir tarefa', 'Adiar tarefa', 'Iniciar tarefa']) {
+    assert.equal(h.render().some(n => n.props.accessibilityLabel === label), false, label);
+  }
+});
 test('calendar toggles, updates only the draft and saves the civil date with the existing schedule', async () => {
   const h = harness();
   for (let i = 0; i < 3; i++) {
@@ -153,25 +194,26 @@ test('create details start editing title and scrolling closes the editor without
   assert.equal(h.input('Notas').props.value, 'Rascunho');
   assert.equal(h.saved.length, 0);
 });
-test('postponement remains relative to original schedule and toggles off without persisting', () => {
+test('postponement opens four options and saves relative to the original schedule in one tap', async () => {
   const h = harness();
-  const action = text => {
-    const button = h.render().find(n => n.type === 'button' && nodes(n).some(child => child.children.includes(text)));
-    assert.ok(button); return button;
-  };
-  action('+15 min').props.onPress();
-  assert.equal(action('+15 min').props.accessibilityState.selected, true);
-  action('+30 min').props.onPress();
-  h.button('Editar hora de início').props.onPress();
-  assert.equal(h.timePicker().props.value, '09:30');
-  action('+30 min').props.onPress();
-  assert.equal(h.timePicker(), undefined);
-  assert.equal(action('+30 min').props.accessibilityState.selected, false);
-  h.button('Editar hora de início').props.onPress();
-  assert.equal(h.timePicker().props.value, '09:00');
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Adiar +15 min'), false);
+  h.button('Adiar tarefa').props.onPress();
+  // The same bar swaps its actions for the postponement options.
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Concluir tarefa'), false);
+  assert.deepEqual(['Adiar +15 min', 'Adiar +30 min', 'Adiar +1 h', 'Adiar Amanhã'].map(label => Boolean(h.button(label))), [true, true, true, true]);
+  h.button('Voltar às ações').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Adiar +15 min'), false);
+  assert.ok(h.button('Concluir tarefa'));
   assert.equal(h.saved.length, 0);
+  h.button('Adiar tarefa').props.onPress();
+  await h.button('Adiar +15 min').props.onPress();
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0].date, '2027-01-01');
+  assert.equal(h.saved[0].startTime, '09:15');
+  assert.equal(h.saved[0].durationMinutes, 30);
+  assert.equal(h.saved[0].status, 'pending');
 });
-test('+1 day advances from the task date across the year boundary and preserves its schedule', async () => {
+test('postponing to tomorrow crosses the year boundary and preserves its schedule', async () => {
   const h = harness(lightColors, {
     initialValues: {
       title: 'Futura',
@@ -184,11 +226,23 @@ test('+1 day advances from the task date across the year boundary and preserves 
       notes: '',
     },
   });
-  h.button('+1 dia').props.onPress();
-  await h.button('Guardar tarefa').props.onPress();
+  h.button('Adiar tarefa').props.onPress();
+  await h.button('Adiar Amanhã').props.onPress();
   assert.equal(h.saved[0].date, '2029-01-01');
   assert.equal(h.saved[0].startTime, '23:45');
   assert.equal(h.saved[0].durationMinutes, 30);
+});
+test('+1 h postponement crosses midnight and keeps unsaved draft edits', async () => {
+  const h = harness();
+  h.button('Editar hora de início').props.onPress();
+  h.timePicker().props.onChange('23:30');
+  h.button('Editar notas').props.onPress();
+  h.input('Notas').props.onChangeText('Levar portátil');
+  h.button('Adiar tarefa').props.onPress();
+  await h.button('Adiar +1 h').props.onPress();
+  assert.equal(h.saved[0].date, '2027-01-02');
+  assert.equal(h.saved[0].startTime, '00:30');
+  assert.equal(h.saved[0].notes, 'Levar portátil');
 });
 test('duration preset closes immediately and custom duration blurs with updated end time', () => {
   const h = harness();
@@ -196,6 +250,9 @@ test('duration preset closes immediately and custom duration blurs with updated 
   const preset = h.render().find(n => n.type === 'button' && nodes(n).some(child => child.children.includes('1 h')));
   assert.ok(preset); preset.props.onPress();
   h.button('Editar duração').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Duração em minutos'), false);
+  h.button('Outra duração').props.onPress();
+  assert.equal(h.input('Duração em minutos').props.value, '60');
   h.input('Duração em minutos').props.onChangeText('75');
   h.input('Duração em minutos').props.onBlur();
   h.button('Editar hora de início').props.onPress();
@@ -227,18 +284,15 @@ test('calendar remains while scrolling the form, closes on another editor and re
   assert.ok(h.button('Editar data'));
 });
 
-test('selecting a calendar date resets postponement base without changing time or duration', () => {
+test('selecting a calendar date becomes the postponement base without changing time or duration', async () => {
   const h = harness();
   h.button('Editar data').props.onPress();
   h.render().find(n => n.type === 'calendar').props.onSelect('31/12/2028');
-  const tomorrow = h.button('+1 dia');
-  tomorrow.props.onPress();
-  h.button('Editar data').props.onPress();
-  assert.equal(h.render().find(n => n.type === 'calendar').props.value, '01/01/2029');
-  h.button('Editar hora de início').props.onPress();
-  assert.equal(h.timePicker().props.value, '09:00');
-  h.button('Editar hora de fim').props.onPress();
-  assert.equal(h.timePicker().props.value, '09:30');
+  h.button('Adiar tarefa').props.onPress();
+  await h.button('Adiar Amanhã').props.onPress();
+  assert.equal(h.saved[0].date, '2029-01-01');
+  assert.equal(h.saved[0].startTime, '09:00');
+  assert.equal(h.saved[0].durationMinutes, 30);
 });
 
 test('calendar waits for Android keyboard hide and switching editors cancels the pending opening', () => {
@@ -258,7 +312,21 @@ test('calendar waits for Android keyboard hide and switching editors cancels the
   assert.ok(h.timePicker());
 });
 
-test('calendar is between schedule and category in the form scroll and expands to usable screen height', () => {
+test('a non-preset duration opens with the custom field and presets include 45 min and 2 h', () => {
+  const h = harness();
+  h.button('Editar duração').props.onPress();
+  for (const text of ['15 min', '30 min', '45 min', '1 h', '2 h']) {
+    assert.ok(h.render().some(n => n.type === 'button' && nodes(n).some(child => child.children.includes(text))), text);
+  }
+  h.button('Outra duração').props.onPress();
+  h.input('Duração em minutos').props.onChangeText('50');
+  h.input('Duração em minutos').props.onBlur();
+  h.button('Editar duração').props.onPress();
+  assert.equal(h.button('Outra duração').props.accessibilityState.selected, true);
+  assert.equal(h.input('Duração em minutos').props.value, '50');
+});
+
+test('calendar sits right below the schedule, before quick actions and category, and expands to usable screen height', () => {
   const h = harness();
   h.button('Editar data').props.onPress();
   assert.equal(h.geometry.at(-1)[0].config.toValue, 756); // 780 screen minus 24 top inset.
@@ -270,19 +338,34 @@ test('calendar is between schedule and category in the form scroll and expands t
   assert.ok(children.slice(0, calendarIndex).some(child =>
     nodes(child).some(n => n.props.accessibilityLabel === 'Editar data')
   ));
-  assert.equal(children[calendarIndex + 1].props.accessibilityLabel, 'Editar categoria');
+  const after = children.slice(calendarIndex + 1);
+  const actionsIndex = after.findIndex(child => nodes(child).some(n => n.props.accessibilityLabel === 'Concluir tarefa'));
+  const categoryIndex = after.findIndex(child => child.props.accessibilityLabel === 'Editar categoria');
+  assert.ok(actionsIndex >= 0 && categoryIndex > actionsIndex);
   const animationCount = h.geometry.length;
   children[calendarIndex].props.onSelect('05/04/2028');
   assert.equal(h.geometry.length, animationCount); // Selecting never collapses the expanded sheet.
   assert.equal(h.render().some(n => n.type === 'calendar'), false);
 });
 
-test('completed tasks hide the start tracking action', () => {
+test('complete saves the whole draft once with completed status', async () => {
   const h = harness(lightColors, { onStartTracking: () => {} });
   assert.ok(h.button('Iniciar tarefa'));
-  h.button('Editar estado').props.onPress();
-  h.button('Concluída').props.onPress();
-  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Iniciar tarefa'), false);
+  h.button('Editar título da tarefa').props.onPress();
+  h.input('Título da tarefa').props.onChangeText('Feito');
+  await h.button('Concluir tarefa').props.onPress();
+  assert.equal(h.saved.length, 1);
+  assert.equal(h.saved[0].status, 'completed');
+  assert.equal(h.saved[0].title, 'Feito');
+});
+test('quick actions stay disabled while the draft cannot be saved', async () => {
+  const h = harness();
+  h.button('Editar título da tarefa').props.onPress();
+  h.input('Título da tarefa').props.onChangeText('   ');
+  assert.equal(h.button('Concluir tarefa').props.disabled, true);
+  assert.equal(h.button('Adiar tarefa').props.disabled, true);
+  await h.button('Concluir tarefa').props.onPress();
+  assert.equal(h.saved.length, 0);
 });
 
 test('a task already completed when opening details has no start button', () => {
@@ -300,6 +383,24 @@ test('a task already completed when opening details has no start button', () => 
     },
   });
   assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Iniciar tarefa'), false);
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Concluir tarefa'), false);
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Adiar tarefa'), false);
+});
+
+test('a finished task can be reopened with one tap', async () => {
+  const h = harness(lightColors, {
+    onDelete: async () => {},
+    initialValues: {
+      title: 'Abandonada', date: '2027-01-01', startTime: '09:00', durationMinutes: 30,
+      categoryId: 'inbox', status: 'abandoned', repeat: 'never', notes: '',
+    },
+  });
+  const content = h.render().flatMap(n => n.children).filter(x => typeof x === 'string').join(' ');
+  assert.match(content, /Abandonada/);
+  h.button('Mais ações').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Abandonar tarefa'), false);
+  await h.button('Reabrir tarefa').props.onPress();
+  assert.equal(h.saved[0].status, 'pending');
 });
 
 test('completed task without sessions shows zero total and natural comparison', () => {
@@ -426,3 +527,53 @@ for (const [theme, colors] of [['light', lightColors], ['dark', darkColors]]) {
     });
   }
 }
+
+test('a running task can be paused from its details', async () => {
+  let pauses = 0, starts = 0;
+  const h = harness(lightColors, {
+    isTracking: true,
+    trackedDurationMs: 10 * 60 * 1000,
+    onStartTracking: () => { starts += 1; },
+    onPauseTracking: () => { pauses += 1; },
+  });
+  const pause = h.button('Pausar tarefa');
+  assert.equal(pause.props.disabled, false);
+  await pause.props.onPress();
+  assert.equal(pauses, 1);
+  assert.equal(starts, 0);
+  assert.equal(h.saved.length, 0);
+});
+
+test('postponing by 30 minutes saves in one tap', async () => {
+  const h = harness();
+  h.button('Adiar tarefa').props.onPress();
+  await h.button('Adiar +30 min').props.onPress();
+  assert.equal(h.saved[0].startTime, '09:30');
+});
+
+test('non-favorite categories are reachable through “…” and stay visible once chosen', async () => {
+  const all = categories.getCategoryOptions(lightColors);
+  const byId = id => all.find(item => item.id === id);
+  const h = harness(lightColors, {}, {
+    favoriteCategories: [byId('inbox'), byId('work')],
+    otherCategories: [byId('exercise'), byId('personal')],
+  });
+  h.button('Editar categoria').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Pessoal'), false);
+  h.button('Outras categorias').props.onPress();
+  assert.equal(h.button('Outras categorias').props.accessibilityState.expanded, true);
+  h.button('Pessoal').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Pessoal'), false);
+  h.button('Editar categoria').props.onPress();
+  const chosen = h.button('Pessoal, outras categorias');
+  assert.equal(chosen.props.accessibilityState.selected, true);
+  assert.equal(chosen.props.accessibilityState.expanded, false);
+  await h.button('Guardar tarefa').props.onPress();
+  assert.equal(h.saved[0].categoryId, 'personal');
+});
+
+test('the “…” choice is hidden when every active category is a favorite', () => {
+  const h = harness(lightColors, {}, { otherCategories: [] });
+  h.button('Editar categoria').props.onPress();
+  assert.equal(h.render().some(n => n.props.accessibilityLabel === 'Outras categorias'), false);
+});

@@ -2,13 +2,17 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
-import { formatChronometerDuration } from '../utils/trackingChronometer';
+import {
+  formatChronometerDuration,
+  formatEstimate,
+  getRemainingEstimateFraction,
+} from '../utils/trackingChronometer';
 
 export default function ActiveTaskBar({ task, running, durationMs, onPress, onToggle, onFinish, busy = false }) {
   const { colors, isDark } = useTheme();
   if (!task) return null;
-  const stopIconColor = isDark ? colors.text : colors.onAction;
-  const toggleIconColor = colors.text;
+  const estimateMinutes = Number(task.durationMinutes) || 0;
+  const remaining = getRemainingEstimateFraction(durationMs, estimateMinutes);
   const panelStyle = {
     backgroundColor: colors.surface,
     borderColor: isDark ? colors.border : colors.now,
@@ -18,38 +22,65 @@ export default function ActiveTaskBar({ task, running, durationMs, onPress, onTo
     shadowOpacity: isDark ? 0 : 0.08,
     shadowRadius: isDark ? 0 : 8,
   };
+  const elapsedLabel = formatChronometerDuration(durationMs);
 
   return (
     <View style={[styles.container, panelStyle]}>
-      <TouchableOpacity
-        style={styles.taskInfo}
-        accessibilityRole="button"
-        accessibilityLabel={`Abrir detalhes de ${task.title}`}
-        onPress={onPress}
-      >
-        <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>{task.title}</Text>
-        <Text style={{ color: colors.textSecondary }}>{formatChronometerDuration(durationMs)}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.action, { backgroundColor: colors.danger }]}
-        accessibilityRole="button"
-        accessibilityLabel="Terminar registo de tempo"
-        accessibilityState={{ disabled: busy, busy }}
-        disabled={busy}
-        onPress={onFinish}
-      >
-        <Ionicons name="stop" size={22} color={stopIconColor} />
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.action, { backgroundColor: colors.completed }]}
-        accessibilityRole="button"
-        accessibilityLabel={running ? 'Pausar tarefa' : 'Retomar tarefa'}
-        accessibilityState={{ disabled: busy, busy }}
-        disabled={busy}
-        onPress={onToggle}
-      >
-        <Ionicons name={running ? 'pause' : 'play'} size={22} color={toggleIconColor} />
-      </TouchableOpacity>
+      {remaining !== null && (
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel="Tempo previsto restante"
+          accessibilityValue={{ min: 0, max: 100, now: Math.round(remaining * 100) }}
+          style={[styles.track, { backgroundColor: colors.borderSoft }]}
+        >
+          <View
+            style={[
+              styles.fill,
+              { width: `${remaining * 100}%`, backgroundColor: running ? colors.now : colors.textMuted },
+            ]}
+          />
+        </View>
+      )}
+      <View style={styles.row}>
+        <TouchableOpacity
+          style={styles.taskInfo}
+          accessibilityRole="button"
+          accessibilityLabel={`Abrir detalhes de ${task.title}`}
+          onPress={onPress}
+        >
+          <Text numberOfLines={1} style={[styles.title, { color: colors.text }]}>{task.title}</Text>
+          <Text numberOfLines={1} style={[styles.meta, { color: colors.textSecondary }]}>
+            <Text style={[styles.elapsed, { color: colors.text }]}>{elapsedLabel}</Text>
+            {estimateMinutes > 0 ? `  •  previsto ${formatEstimate(estimateMinutes)}` : ''}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.action, styles.stop, { borderColor: colors.danger }]}
+          accessibilityRole="button"
+          accessibilityLabel="Terminar registo de tempo"
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          hitSlop={4}
+          activeOpacity={0.7}
+          onPress={onFinish}
+        >
+          <View style={[styles.stopFill, { backgroundColor: colors.danger }]} />
+          <Ionicons name="stop" size={15} color={colors.danger} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.action, { backgroundColor: colors.now }]}
+          accessibilityRole="button"
+          accessibilityLabel={running ? 'Pausar tarefa' : 'Retomar tarefa'}
+          accessibilityState={{ disabled: busy, busy }}
+          disabled={busy}
+          hitSlop={4}
+          activeOpacity={0.7}
+          onPress={onToggle}
+        >
+          <Ionicons name={running ? 'pause' : 'play'} size={18} color={colors.onNow} />
+        </TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -59,21 +90,31 @@ const styles = StyleSheet.create({
     marginHorizontal: 14,
     marginTop: 6,
     marginBottom: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
     borderWidth: 1,
     borderRadius: 16,
+    overflow: 'hidden',
+  },
+  track: { height: 3, width: '100%' },
+  fill: { height: '100%' },
+  row: {
+    paddingLeft: 14,
+    paddingRight: 10,
+    paddingVertical: 7,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  taskInfo: { flex: 1, gap: 3 },
-  title: { fontSize: 15, fontWeight: '600' },
+  taskInfo: { flex: 1, minWidth: 0, gap: 1 },
+  title: { fontSize: 15, fontWeight: '700' },
+  meta: { fontSize: 13 },
+  elapsed: { fontWeight: '600', fontVariant: ['tabular-nums'] },
   action: {
-    minWidth: 46,
-    minHeight: 46,
-    borderRadius: 23,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stop: { borderWidth: 1, overflow: 'hidden' },
+  stopFill: { ...StyleSheet.absoluteFillObject, opacity: 0.16 },
 });
