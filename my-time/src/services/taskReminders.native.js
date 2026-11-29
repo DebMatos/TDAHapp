@@ -6,11 +6,26 @@ import { supabase } from '../lib/supabase';
 import {
   loadTasksSnapshot, setTaskRepositoryUser, subscribeTasks, updateTaskFromReminder,
 } from '../data/taskRepository';
+import { setTaskSessionRepositoryUser } from '../repositories/localTaskSessionRepository';
+import {
+  finishTask, getActiveSession, getTaskSessions, startTask, subscribeSessions,
+} from './taskExecutionService';
+import { getTaskDurationMs } from '../domain/taskSessionModel';
+import { syncTaskSessions } from './taskSessionSyncService';
 import { formatTimeFromMinutes } from '../utils/time';
 import { dateInputToStorageDate, formatDateForInput, postponeSchedule } from '../utils/taskDateInput';
-import { normalizeReminderPreferences, reminderPlan, reminderVersion } from './taskReminderPlan';
+import {
+  endPlan, normalizeReminderPreferences, reminderPlan, reminderVersion, startPlan,
+} from './taskReminderPlan';
 
 const category = 'mytime-task-reminder';
+const startCategory = 'mytime-task-start';
+const startAction = 'start';
+const startActions = [5, 15];
+const endCategory = 'mytime-task-end';
+const endActions = { finish: 'finish', complete: 'complete', snooze: '15' };
+const endSnoozeMinutes = 15;
+const endSnoozeKey = 'mytime:task-end-snooze';
 const channel = 'task-reminders';
 const backgroundTask = 'mytime-reminder-action';
 const preferenceKey = 'mytime:task-reminder-preferences';
@@ -68,7 +83,26 @@ export const requestReminderPermission = async () => {
   return getReminderPermission();
 };
 
-const isReminder = request => request.content.data?.kind === category;
+const kinds = [category, startCategory, endCategory];
+const isReminder = request => kinds.includes(request.content.data?.kind);
+
+// Sessão em curso e tempo já registado antes dela; sem conta local, não há sessão.
+async function activeSessionContext() {
+  try {
+    const session = await getActiveSession();
+    if (!session) return null;
+    const previous = (await getTaskSessions(session.taskId)).filter(item => item.id !== session.id);
+    const snooze = JSON.parse(await AsyncStorage.getItem(endSnoozeKey) ?? 'null');
+    return {
+      session,
+      previousMs: getTaskDurationMs(previous, session.taskId),
+      snoozeUntil: snooze && snooze.sessionId === session.id ? snooze.fireAt : null,
+    };
+  } catch (error) {
+    diagnostic('sessão ativa indisponível', { message: error?.message });
+    return null;
+  }
+}
 
 async function reconcile() {
   if (owner === undefined) return;
@@ -77,8 +111,19 @@ async function reconcile() {
   const permission = await getReminderPermission();
   const granted = preferences.enabled && permission === 'granted';
   const tasks = userId && granted ? (await loadTasksSnapshot()).tasks : [];
-  const plans = tasks.map(task => reminderPlan(task, preferences.lead, Date.now(), userId, category))
-    .filter(Boolean).sort((a, b) => a.fireAt - b.fireAt);
+  const now = Date.now();
+  // Com antecedência 0 o aviso "Vais começar?" já cobre a hora de início.
+  const plans = tasks.flatMap(task => [
+    preferences.lead > 0 ? reminderPlan(task, preferences.lead, now, userId, category) : null,
+    startPlan(task, now, userId, startCategory),
+  ]).filter(Boolean);
+  const active = userId && granted ? await activeSessionContext() : null;
+  if (active) {
+    const task = tasks.find(item => item.id === active.session.taskId);
+    const plan = endPlan(task, active.session, active.previousMs, active.snoozeUntil, now, userId, endCategory);
+    if (plan) plans.push(plan);
+  }
+  plans.sort((a, b) => a.fireAt - b.fireAt);
   const eligiblePlans = Platform.OS === 'ios' ? plans.slice(0, 60) : plans;
   const desired = new Map(eligiblePlans.map(plan => [plan.key, plan]));
   if (userId !== owner) return;
@@ -117,6 +162,15 @@ async function reconcile() {
   for (const { request } of presented) {
     if (isReminder(request) && (request.content.data.userId !== userId ||
         !valid.has(request.content.data.version) || request.content.data.lead !== preferences.lead)) {
+      if (request.content.data.kind === endCategory) {
+        if (request.content.data.userId === userId &&
+            active?.session.id === request.content.data.sessionId) continue;
+        await Notifications.dismissNotificationAsync(request.identifier);
+        continue;
+      }
+      if (request.content.data.kind === startCategory &&
+          request.content.data.userId === userId &&
+          valid.has(request.content.data.version)) continue;
       await Notifications.dismissNotificationAsync(request.identifier);
     }
   }
@@ -126,6 +180,18 @@ async function reconcile() {
     identifier: String(minutes), buttonTitle: `+${minutes} min`,
     options: { opensAppToForeground: false },
   })));
+  await Notifications.setNotificationCategoryAsync(startCategory, [
+    { identifier: startAction, buttonTitle: 'Começar', options: { opensAppToForeground: false } },
+    ...startActions.map(minutes => ({
+      identifier: String(minutes), buttonTitle: `+${minutes} min`,
+      options: { opensAppToForeground: false },
+    })),
+  ]);
+  await Notifications.setNotificationCategoryAsync(endCategory, [
+    { identifier: endActions.finish, buttonTitle: 'Terminar', options: { opensAppToForeground: false } },
+    { identifier: endActions.complete, buttonTitle: 'Concluída', options: { opensAppToForeground: false } },
+    { identifier: endActions.snooze, buttonTitle: `+${endSnoozeMinutes} min`, options: { opensAppToForeground: false } },
+  ]);
   for (const plan of desired.values()) {
     if (owner !== userId) return;
     if (plan.fireAt <= Date.now()) continue;
@@ -166,23 +232,99 @@ async function ensureIdentity() {
   if (owner !== undefined) return;
   owner = data.session?.user?.id ?? null;
   setTaskRepositoryUser(owner);
+  setTaskSessionRepositoryUser(owner);
   resolveIdentity();
+}
+
+// Cria a sessão a partir do aviso de início. Se outra tarefa estiver a correr,
+// é fechada primeiro: carregar em "Começar" significa mudar de tarefa.
+async function startFromReminder(data, request) {
+  const { tasks } = await loadTasksSnapshot();
+  const task = tasks.find(item => item.id === data.taskId);
+  if (!task || task.status !== 'pending' || reminderVersion(task) !== data.version) {
+    diagnostic('início ignorado', {
+      taskId: data.taskId, notificationId: request.identifier,
+      reason: 'tarefa-ausente-ou-desatualizada',
+    });
+    return;
+  }
+  const active = await getActiveSession();
+  if (active?.taskId !== task.id) {
+    if (active) await finishTask(active.taskId);
+    await startTask(task.id);
+  }
+  diagnostic('sessão iniciada', {
+    taskId: task.id, notificationId: request.identifier, previous: active?.taskId ?? null,
+  });
+  syncTaskSessions().catch(error => {
+    console.warn('[Sessions] Envio pendente:', error);
+  });
+}
+
+// Responde ao aviso "Já acabaste?". Só atua se a sessão do aviso ainda estiver a correr.
+async function endFromReminder(data, request, action) {
+  const active = await getActiveSession();
+  if (active?.id !== data.sessionId) {
+    diagnostic('fim ignorado', {
+      taskId: data.taskId, notificationId: request.identifier, action, reason: 'sessão-já-terminada',
+    });
+    return;
+  }
+  if (action === endActions.snooze) {
+    await AsyncStorage.setItem(endSnoozeKey, JSON.stringify({
+      sessionId: active.id, fireAt: Date.now() + endSnoozeMinutes * 60_000,
+    }));
+  } else {
+    await finishTask(active.taskId);
+    await AsyncStorage.removeItem(endSnoozeKey);
+    if (action === endActions.complete) {
+      await updateTaskFromReminder(owner, active.taskId, task =>
+        task.status === 'pending' ? { status: 'completed' } : null);
+    }
+    syncTaskSessions().catch(error => {
+      console.warn('[Sessions] Fecho pendente de sincronização:', error);
+    });
+  }
+  diagnostic('fim aplicado', { taskId: active.taskId, notificationId: request.identifier, action });
 }
 
 async function handleResponse(response) {
   const request = response?.notification?.request;
   const data = request?.content?.data;
-  const minutes = actions.find(value => String(value) === response?.actionIdentifier);
-  if (data?.kind !== category || !minutes) return;
+  if (data?.kind === endCategory) {
+    const action = Object.values(endActions).find(value => value === response?.actionIdentifier);
+    if (!action) return;
+    await ensureIdentity();
+    await identityReady;
+    await serialize(async () => {
+      if (!owner || owner !== data.userId) return;
+      await endFromReminder(data, request, action);
+      await Notifications.dismissNotificationAsync(request.identifier);
+      await reconcile();
+    });
+    return;
+  }
+  const isStart = data?.kind === startCategory;
+  const starting = isStart && response?.actionIdentifier === startAction;
+  const minutes = (isStart ? startActions : actions)
+    .find(value => String(value) === response?.actionIdentifier);
+  if (![category, startCategory].includes(data?.kind) || (!minutes && !starting)) return;
   await ensureIdentity();
   await identityReady;
   await serialize(async () => {
     const preferences = await readReminderPreferences();
-    if (!owner || owner !== data.userId || !preferences.enabled || preferences.lead !== data.lead) {
+    if (!owner || owner !== data.userId || !preferences.enabled ||
+        (!isStart && preferences.lead !== data.lead)) {
       diagnostic('ação ignorada', {
         taskId: data.taskId, notificationId: request.identifier, minutes,
         reason: 'contexto-inválido',
       });
+      return;
+    }
+    if (starting) {
+      await startFromReminder(data, request);
+      await Notifications.dismissNotificationAsync(request.identifier);
+      await reconcile();
       return;
     }
     const applied = await updateTaskFromReminder(owner, data.taskId, task => {
@@ -232,10 +374,12 @@ supabase.auth.onAuthStateChange((event, session) => {
   if (next === owner) return;
   owner = next;
   setTaskRepositoryUser(owner);
+  setTaskSessionRepositoryUser(owner);
   resolveIdentity();
   void refreshTaskReminders().catch(report);
 });
 subscribeTasks(() => void refreshTaskReminders().catch(report));
+subscribeSessions(() => void refreshTaskReminders().catch(report));
 AppState.addEventListener('change', state => {
   if (state === 'active') void refreshTaskReminders().catch(report);
 });

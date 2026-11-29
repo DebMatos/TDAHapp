@@ -43,9 +43,13 @@ test('holds one reminder per task, reconciles settings and applies one offline a
         assert.equal(input.enableVibrate, true);
         assert.deepEqual(input.vibrationPattern, [0, 250, 200, 250]);
       },
-      setNotificationCategoryAsync: async (_, actions) => {
+      setNotificationCategoryAsync: async (id, actions) => {
         assert.deepEqual(actions.map(action => [action.buttonTitle, action.options.opensAppToForeground]),
-          [['+5 min', false], ['+15 min', false], ['+30 min', false]]);
+          id === 'mytime-task-end'
+            ? [['Terminar', false], ['Concluída', false], ['+15 min', false]]
+            : id === 'mytime-task-start'
+            ? [['Começar', false], ['+5 min', false], ['+15 min', false]]
+            : [['+5 min', false], ['+15 min', false], ['+30 min', false]]);
       },
       scheduleNotificationAsync: async request => {
         const identifier = request.content.data.key;
@@ -58,6 +62,9 @@ test('holds one reminder per task, reconciles settings and applies one offline a
       getSession: async () => ({ data: { session: { user: { id: 'user' } } }, error: null }),
     } },
     setTaskRepositoryUser() {}, subscribeTasks() {},
+    setTaskSessionRepositoryUser() {}, syncTaskSessions: async () => {},
+    getActiveSession: async () => null, startTask: async () => {}, finishTask: async () => {},
+    getTaskSessions: async () => [], subscribeSessions() {}, getTaskDurationMs: () => 0,
     loadTasksSnapshot: async () => ({ tasks: task ? [task] : [] }),
     updateTaskFromReminder: async (user, id, build) => {
       assert.equal(user, 'user');
@@ -70,7 +77,14 @@ test('holds one reminder per task, reconciles settings and applies one offline a
   };
   const api = new Function(...Object.keys(context), code + '\nreturn { refreshTaskReminders, saveReminderPreferences, readReminderPreferences };')(...Object.values(context));
   const at = time => new Date('2090-03-10T' + time + ':00').getTime();
-  const only = () => { assert.equal(scheduled.size, 1); return [...scheduled.values()][0]; };
+  const leads = () => [...scheduled.values()].filter(item => item.content.data.kind === 'mytime-task-reminder');
+  const starts = () => [...scheduled.values()].filter(item => item.content.data.kind === 'mytime-task-start');
+  const only = () => {
+    assert.equal(leads().length, 1);
+    assert.equal(starts().length, 1);
+    assert.equal(starts()[0].trigger.date, at(task.startTime));
+    return leads()[0];
+  };
   auth('INITIAL_SESSION', { user: { id: 'user' } });
   await api.refreshTaskReminders();
   assert.equal(only().trigger.date, at('14:45'));
@@ -79,6 +93,10 @@ test('holds one reminder per task, reconciles settings and applies one offline a
   await api.saveReminderPreferences({ enabled: false, lead: 5 });
   assert.equal(scheduled.size, 0);
   assert.deepEqual(await api.readReminderPreferences(), { enabled: false, lead: 5, unit: 'minutes' });
+  await api.saveReminderPreferences({ enabled: true, lead: 0 });
+  assert.equal(leads().length, 0);
+  assert.equal(starts().length, 1);
+  assert.match(starts()[0].content.body, /Vais começar\?/);
   await api.saveReminderPreferences({ enabled: true, lead: 5 });
   context.AppState.currentState = 'background';
   let expectedWrites = 0;
@@ -101,7 +119,7 @@ test('holds one reminder per task, reconciles settings and applies one offline a
       listener(response);
       await new Promise(resolve => setImmediate(resolve));
     }
-    await until(() => scheduled.size === 1);
+    await until(() => scheduled.size === 2);
     assert.equal(writes, expectedWrites);
   }
   assert.equal(writes, 3);
@@ -176,6 +194,7 @@ test('service checks and requests exact alarms after notification permission', a
     },
     TaskManager: { defineTask() {}, isTaskRegisteredAsync: async () => true },
     supabase: { auth: { onAuthStateChange() {} } }, setTaskRepositoryUser() {}, subscribeTasks() {},
+    subscribeSessions() {}, setTaskSessionRepositoryUser() {},
     loadTasksSnapshot: async () => ({ tasks: [] }), updateTaskFromReminder: async () => {},
   };
   const api = new Function(...Object.keys(context), code +
@@ -184,4 +203,142 @@ test('service checks and requests exact alarms after notification permission', a
   await api.requestReminderPermission();
   assert.equal(exactRequests, 1);
   assert.equal(await api.getReminderPermission(), 'granted');
+});
+
+test('"Começar" on the start notification opens a session in the background', async () => {
+  const task = { id: 'a', date: '2090-03-10', startTime: '15:00', durationMinutes: 30, status: 'pending', title: 'Estudar Go', updatedAt: '1' };
+  let listener;
+  let background;
+  let active = { taskId: 'other' };
+  const calls = [];
+  const scheduled = new Map();
+  const context = {
+    ...plan, ...dates,
+    AsyncStorage: { getItem: async () => null, setItem: async () => {} },
+    AppState: { currentState: 'background', addEventListener() {} }, Platform: { OS: 'android' },
+    Notifications: {
+      AndroidImportance: { DEFAULT: 3 }, SchedulableTriggerInputTypes: { DATE: 'date' },
+      setNotificationHandler() {}, addNotificationReceivedListener() {},
+      addNotificationResponseReceivedListener: fn => { listener = fn; },
+      registerTaskAsync: async () => {}, setNotificationChannelAsync: async () => {},
+      getPermissionsAsync: async () => ({ granted: true }),
+      getExactAlarmPermissionsAsync: async () => ({ granted: true }),
+      getAllScheduledNotificationsAsync: async () => [...scheduled.values()],
+      cancelScheduledNotificationAsync: async id => scheduled.delete(id),
+      getPresentedNotificationsAsync: async () => [], dismissNotificationAsync: async id => calls.push(['dismiss', id]),
+      setNotificationCategoryAsync: async () => {},
+      scheduleNotificationAsync: async request => {
+        scheduled.set(request.content.data.key, { ...request, identifier: request.content.data.key });
+      },
+    },
+    TaskManager: { defineTask: (_, fn) => { background = fn; }, isTaskRegisteredAsync: async () => true },
+    supabase: { auth: {
+      onAuthStateChange() {},
+      getSession: async () => ({ data: { session: { user: { id: 'user' } } }, error: null }),
+    } },
+    setTaskRepositoryUser() {}, subscribeTasks() {},
+    setTaskSessionRepositoryUser: user => calls.push(['sessionUser', user]),
+    syncTaskSessions: async () => calls.push(['sync']),
+    getActiveSession: async () => active, getTaskSessions: async () => [],
+    subscribeSessions() {}, getTaskDurationMs: () => 0,
+    finishTask: async id => { calls.push(['finish', id]); active = null; },
+    startTask: async id => { calls.push(['start', id]); active = { taskId: id }; },
+    loadTasksSnapshot: async () => ({ tasks: [task] }),
+    updateTaskFromReminder: async () => assert.fail('start must not move the task'),
+    formatTimeFromMinutes: () => '',
+  };
+  const api = new Function(...Object.keys(context), code + '\nreturn { refreshTaskReminders };')(...Object.values(context));
+  const request = { identifier: 'n1', content: plan.startPlan(task, 0, 'user', 'mytime-task-start').content };
+  await background({ data: { actionIdentifier: 'start', notification: { request } } });
+  assert.deepEqual(calls.filter(([name]) => name !== 'sync'), [
+    ['sessionUser', 'user'], ['finish', 'other'], ['start', 'a'], ['dismiss', 'n1'],
+  ]);
+  // A segunda entrega da mesma ação (listener + executor) não cria outra sessão.
+  calls.length = 0;
+  listener({ actionIdentifier: 'start', notification: { request } });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(calls.some(([name]) => name === 'start' || name === 'finish'), false);
+  await api.refreshTaskReminders();
+});
+
+test('"Já acabaste?" follows the running session and its three actions', async () => {
+  const now = Date.now();
+  let task = { id: 'a', date: '2090-03-10', startTime: '15:00', durationMinutes: 30, status: 'pending', title: 'Estudar Go', updatedAt: '1' };
+  let active = { id: 's2', taskId: 'a', startedAt: new Date(now - 5 * 60_000).toISOString(), endedAt: null };
+  let sessionsListener;
+  let auth;
+  let background;
+  const calls = [];
+  const scheduled = new Map();
+  const settings = new Map();
+  const context = {
+    ...plan, ...dates,
+    AsyncStorage: {
+      getItem: async key => settings.get(key) ?? null, setItem: async (key, value) => settings.set(key, value),
+      removeItem: async key => settings.delete(key),
+    },
+    AppState: { currentState: 'background', addEventListener() {} }, Platform: { OS: 'android' },
+    Notifications: {
+      AndroidImportance: { DEFAULT: 3 }, SchedulableTriggerInputTypes: { DATE: 'date' },
+      setNotificationHandler() {}, addNotificationReceivedListener() {},
+      addNotificationResponseReceivedListener() {}, registerTaskAsync: async () => {},
+      setNotificationChannelAsync: async () => {},
+      getPermissionsAsync: async () => ({ granted: true }),
+      getExactAlarmPermissionsAsync: async () => ({ granted: true }),
+      getAllScheduledNotificationsAsync: async () => [...scheduled.values()],
+      cancelScheduledNotificationAsync: async id => scheduled.delete(id),
+      getPresentedNotificationsAsync: async () => [], dismissNotificationAsync: async () => {},
+      setNotificationCategoryAsync: async (id, actions) => {
+        if (id === 'mytime-task-end') {
+          assert.deepEqual(actions.map(action => action.buttonTitle), ['Terminar', 'Concluída', '+15 min']);
+        }
+      },
+      scheduleNotificationAsync: async request => {
+        scheduled.set(request.content.data.key, { ...request, identifier: request.content.data.key });
+      },
+    },
+    TaskManager: { defineTask: (_, fn) => { background = fn; }, isTaskRegisteredAsync: async () => true },
+    supabase: { auth: {
+      onAuthStateChange: fn => { auth = fn; },
+      getSession: async () => ({ data: { session: { user: { id: 'user' } } }, error: null }),
+    } },
+    setTaskRepositoryUser() {}, subscribeTasks() {}, setTaskSessionRepositoryUser() {},
+    subscribeSessions: fn => { sessionsListener = fn; },
+    syncTaskSessions: async () => {},
+    getActiveSession: async () => active,
+    // 10 min já registados noutra sessão da mesma tarefa.
+    getTaskSessions: async () => [{ id: 's1', taskId: 'a' }, active].filter(Boolean),
+    getTaskDurationMs: previous => previous.length ? 10 * 60_000 : 0,
+    finishTask: async id => { calls.push(['finish', id]); active = null; },
+    startTask: async () => assert.fail('unexpected start'),
+    loadTasksSnapshot: async () => ({ tasks: [task] }),
+    updateTaskFromReminder: async (user, id, build) => {
+      const changes = build(task);
+      if (changes) { calls.push(['update', id, changes.status]); task = { ...task, ...changes }; }
+      return Boolean(changes);
+    },
+    formatTimeFromMinutes: () => '',
+  };
+  const api = new Function(...Object.keys(context), code + '\nreturn { refreshTaskReminders };')(...Object.values(context));
+  const ends = () => [...scheduled.values()].filter(item => item.content.data.kind === 'mytime-task-end');
+  auth('INITIAL_SESSION', { user: { id: 'user' } });
+  await api.refreshTaskReminders();
+  assert.equal(ends().length, 1);
+  // 30 min previstos - 10 já registados = 20 min depois do início da sessão.
+  assert.equal(ends()[0].trigger.date, Date.parse(active.startedAt) + 20 * 60_000);
+  assert.equal(typeof sessionsListener, 'function');
+
+  await background({ data: { actionIdentifier: '15', notification: { request: ends()[0] } } });
+  assert.equal(ends().length, 1);
+  assert.ok(Math.abs(ends()[0].trigger.date - (Date.now() + 15 * 60_000)) < 2_000);
+  assert.match(ends()[0].content.body, /Ainda estás nisto/);
+
+  await background({ data: { actionIdentifier: 'complete', notification: { request: ends()[0] } } });
+  assert.deepEqual(calls, [['finish', 'a'], ['update', 'a', 'completed']]);
+  assert.equal(ends().length, 0);
+
+  // Um toque atrasado num aviso antigo já não faz nada.
+  calls.length = 0;
+  await background({ data: { actionIdentifier: 'finish', notification: { request: { identifier: 'old', content: { data: { kind: 'mytime-task-end', userId: 'user', sessionId: 's2', taskId: 'a' } } } } } });
+  assert.deepEqual(calls, []);
 });

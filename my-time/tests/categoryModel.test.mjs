@@ -82,3 +82,15 @@ test('uma categoria do sistema com cor alterada mostra a nova cor nos dois temas
 test('as categorias predefinidas usam cores da paleta', () => {
   for (const category of api.DEFAULT_CATEGORIES) assert.ok(api.CATEGORY_COLORS.includes(category.color), category.id);
 });
+
+test('fundos dos cartões são opacos e seguem a cor guardada', () => {
+  const dark = { background: '#141412', surface: '#1D1C1A', categories: { inbox: { color: '#9AB0C3', surface: '#293139' } } };
+  const light = { background: '#EAE7E1', surface: '#F5F2ED', categories: { inbox: { color: '#6B8296', surface: '#F4F6F7' } } };
+  for (const colors of [light, dark]) {
+    for (const color of api.CATEGORY_COLORS) {
+      assert.match(api.categoryAppearance({ id: 'x', label: 'X', color }, colors).surface, /^#[0-9A-F]{6}$/);
+    }
+  }
+  assert.equal(api.categorySurface('#C86D51', light), '#FAF0EE');
+  assert.equal(api.categorySurface('#C86D51', dark), '#382923');
+});

@@ -1,13 +1,29 @@
 import {
   createTaskSession,
+  deleteTaskSession,
+  editTaskSessionTimes,
+  findOverlappingSession,
   stopTaskSession,
   getTaskDurationMs,
+  isSessionDeleted,
 } from '../domain/taskSessionModel';
 import {
   getTaskSessionRepositoryUser,
   loadSessions,
   saveSessions,
 } from '../repositories/localTaskSessionRepository';
+
+// Quem precisa de reagir a sessões (ex.: o aviso "Já acabaste?") subscreve aqui.
+const sessionListeners = new Set();
+export const subscribeSessions = (listener) => {
+  sessionListeners.add(listener);
+  return () => sessionListeners.delete(listener);
+};
+const notifySessions = () => {
+  for (const listener of sessionListeners) {
+    try { listener(); } catch (error) { console.warn('[Sessions] Listener falhou:', error); }
+  }
+};
 
 // Serializa operações para evitar duas sessões simultâneas no dispositivo.
 // A sincronização entre dispositivos será tratada numa fase posterior.
@@ -25,9 +41,13 @@ export const createTaskExecutionService = ({
     writeQueue = result.catch(() => {});
     return result;
   };
+  const persist = async (sessions, userId) => {
+    await save(sessions, userId);
+    notifySessions();
+  };
 
   const findActive = (sessions) =>
-    sessions.find((session) => session.endedAt === null) ?? null;
+    sessions.find((session) => session.endedAt === null && !isSessionDeleted(session)) ?? null;
 
   const startTask = (taskId) => {
     const userId = getUser?.();
@@ -47,7 +67,7 @@ export const createTaskExecutionService = ({
         taskId,
         startedAt: now(),
       });
-      await save([...sessions, session], userId);
+      await persist([...sessions, session], userId);
       return session;
     });
   };
@@ -62,7 +82,7 @@ export const createTaskExecutionService = ({
       }
 
       const stopped = stopTaskSession(active, now());
-      await save(sessions.map((session) =>
+      await persist(sessions.map((session) =>
         session.id === active.id ? stopped : session
       ), userId);
       return stopped;
@@ -78,7 +98,7 @@ export const createTaskExecutionService = ({
       const active = findActive(sessions);
       if (!active || active.taskId !== taskId) return null;
       const finished = stopTaskSession(active, now());
-      await save(sessions.map((session) =>
+      await persist(sessions.map((session) =>
         session.id === active.id ? finished : session
       ), userId);
       return finished;
@@ -102,7 +122,7 @@ export const createTaskExecutionService = ({
     const userId = getUser?.();
     await writeQueue;
     const sessions = await load(userId);
-    if (!sessions.some((session) => session.taskId === taskId)) return null;
+    if (!sessions.some((session) => session.taskId === taskId && !isSessionDeleted(session))) return null;
     return getTaskDurationMs(sessions, taskId, timestamp);
   };
 
@@ -110,11 +130,37 @@ export const createTaskExecutionService = ({
     const userId = getUser?.();
     await writeQueue;
     return (await load(userId))
-      .filter((session) => session.taskId === taskId)
+      .filter((session) => session.taskId === taskId && !isSessionDeleted(session))
       .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   };
 
+  const replaceSession = (sessionId, build) => {
+    const userId = getUser?.();
+    return enqueue(async () => {
+      const sessions = await load(userId);
+      const current = sessions.find((session) => session.id === sessionId);
+      if (!current || isSessionDeleted(current)) throw new Error('A sessão já não existe.');
+      const next = build(current, sessions);
+      await persist(sessions.map((session) => (session.id === sessionId ? next : session)), userId);
+      return next;
+    });
+  };
+
+  const updateSessionTimes = (sessionId, times) => replaceSession(sessionId, (current, sessions) => {
+    const timestamp = now();
+    const next = editTaskSessionTimes(current, times, timestamp);
+    if (findOverlappingSession(sessions, next, timestamp)) {
+      throw new Error('Este horário sobrepõe-se a outra sessão.');
+    }
+    return next;
+  });
+
+  const deleteSession = (sessionId) =>
+    replaceSession(sessionId, (current) => deleteTaskSession(current, now()));
+
   return {
+    updateSessionTimes,
+    deleteSession,
     startTask,
     resumeTask: startTask,
     pauseTask,
@@ -136,3 +182,5 @@ export const getTrackedDurationMs = taskExecutionService.getTrackedDurationMs;
 
 export const getRecordedDurationMs = taskExecutionService.getRecordedDurationMs;
 export const getTaskSessions = taskExecutionService.getTaskSessions;
+export const updateSessionTimes = taskExecutionService.updateSessionTimes;
+export const deleteSession = taskExecutionService.deleteSession;

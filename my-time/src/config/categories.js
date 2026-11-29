@@ -88,8 +88,20 @@ export const categoryAppearance = (category, colors = lightColors) => {
   // The stored color always wins, system categories included, so editing it is visible
   // everywhere; the theme only chooses the light value or its dark partner.
   const color = themedCategoryColor(category.color ?? colors.categories.inbox.color, colors);
-  return { ...category, color, surface: `${color}${isDarkPalette(colors) ? '24' : '14'}` };
+  return { ...category, color, surface: categorySurface(color, colors) };
 };
+// Cards must stay opaque over the timeline grid, so the tint is mixed into a solid base
+// instead of using alpha: 10% over white in light, 16% over the surface in dark (the old fixed tokens).
+const mixHex = (base, tint, amount) => {
+  const channels = value => [1, 3, 5].map(index => parseInt(value.slice(index, index + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(base) || !/^#[0-9a-f]{6}$/i.test(tint)) return base;
+  const [from, to] = [channels(base), channels(tint)];
+  return `#${from.map((channel, index) => Math.round(channel + (to[index] - channel) * amount)
+    .toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+};
+export const categorySurface = (color, colors = lightColors) => (isDarkPalette(colors)
+  ? mixHex(colors.surface ?? '#1D1C1A', color, 0.16)
+  : mixHex('#FFFFFF', color, 0.1));
 export const getCategoryOptions = (colors = lightColors, categories = runtimeCategories) =>
   getActiveCategoryOptions(categories).map(category => categoryAppearance(category, colors));
 export const getCategory = (categoryId, colors = lightColors, categories = runtimeCategories) => {

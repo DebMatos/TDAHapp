@@ -39,7 +39,7 @@ const formatDate = (value) => new Intl.DateTimeFormat('pt-PT', {
 
 export const buildTaskSessionHistory = (sessions, taskId, now = new Date().toISOString()) => {
   const unique = [...new Map(
-    sessions.filter((session) => session.taskId === taskId).map((session) => [session.id, session]),
+    sessions.filter((session) => session.taskId === taskId && !session.deletedAt).map((session) => [session.id, session]),
   ).values()].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
 
   const groups = [];
@@ -64,3 +64,22 @@ export const buildTaskSessionHistory = (sessions, taskId, now = new Date().toISO
     totalMinutes: Math.round(getTaskDurationMs(unique, taskId, now) / 60000),
   };
 };
+
+// Converte "HH:MM" no dia de início da sessão. Um fim antes do início passa
+// para o dia seguinte (sessões que atravessam a meia-noite).
+export const sessionTimesFromInput = (session, startTime, endTime) => {
+  const base = new Date(roundTimestampToMinuteMs(session.startedAt));
+  const at = (time, extraDays = 0) => {
+    const [hours, minutes] = time.split(':').map(Number);
+    const date = new Date(base);
+    date.setDate(date.getDate() + extraDays);
+    date.setHours(hours, minutes, 0, 0);
+    return date;
+  };
+  const start = at(startTime);
+  let end = at(endTime);
+  if (end < start) end = at(endTime, 1);
+  return { startedAt: start.toISOString(), endedAt: end.toISOString() };
+};
+
+export const sessionTimeInput = (value) => formatTime(value);
