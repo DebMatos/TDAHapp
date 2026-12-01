@@ -17,7 +17,8 @@ import {
   timelineDayOf,
   timelineTodayKey,
 } from '../domain/tomorrowPlan';
-import { getTrackedDurationMs } from '../services/taskExecutionService';
+import { buildEstimateLearning, describeLearningShort } from '../domain/timeReview';
+import { getAllSessions, getTrackedDurationMs } from '../services/taskExecutionService';
 import * as taskService from '../services/taskService';
 import { getFloatingButtonStyles } from '../theme/styles/buttons.styles';
 import { createTaskSheetStyles } from '../theme/styles/taskSheets.styles';
@@ -51,6 +52,7 @@ export default function PlanTomorrowScreen({ navigation, route }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [learning, setLearning] = useState(() => new Map());
 
   const todayDay = timelineTodayKey(new Date());
   const targetDay = route.params?.targetDay ?? shiftDateKey(todayDay, 1);
@@ -66,6 +68,10 @@ export default function PlanTomorrowScreen({ navigation, route }) {
       );
       const next = buildTomorrowProposal({ tasks, targetDay, todayDay, trackedMinutes });
       setProposal(next);
+      // Aprendizagem por categoria (últimos 28 dias); se falhar, a proposta segue sem ela.
+      const sessions = await getAllSessions().catch(() => []);
+      setLearning(new Map(buildEstimateLearning({ tasks, sessions, untilDay: todayDay })
+        .map((entry) => [entry.categoryId, entry])));
       setSelected(new Set([...next.weekCopies, ...next.dayCopies, ...next.leftover]
         .filter((item) => item.selected).map((item) => item.id)));
     } catch (loadError) {
@@ -162,6 +168,9 @@ export default function PlanTomorrowScreen({ navigation, route }) {
     const { end } = spanOf(item.startTime, item.durationMinutes);
     const clash = checked ? overlaps.get(item.id) : null;
     const usesRealTime = item.realMinutes !== null && item.realMinutes !== item.plannedMinutes;
+    // Quando a duração já vem do tempo real, o aviso da categoria não acrescenta nada.
+    const tendency = !usesRealTime && learning.get(item.sourceTask.categoryId ?? 'inbox');
+    const tendencyText = tendency ? describeLearningShort(tendency) : '';
     const spokenDuration = usesRealTime
       ? `${formatDuration(item.durationMinutes)}, tempo real (previsto ${formatDuration(item.plannedMinutes)})`
       : formatDuration(item.durationMinutes);
@@ -170,7 +179,7 @@ export default function PlanTomorrowScreen({ navigation, route }) {
         key={item.id}
         accessibilityRole="checkbox"
         accessibilityState={{ checked, disabled: saving }}
-        accessibilityLabel={`${item.title}, ${item.startTime} a ${end}, ${spokenDuration}${clash ? `. Ao mesmo tempo que ${clash}` : ''}`}
+        accessibilityLabel={`${item.title}, ${item.startTime} a ${end}, ${spokenDuration}${tendencyText ? `. ${tendencyText}` : ''}${clash ? `. Ao mesmo tempo que ${clash}` : ''}`}
         disabled={saving}
         onPress={() => toggle(item.id)}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
@@ -186,6 +195,7 @@ export default function PlanTomorrowScreen({ navigation, route }) {
           <Text numberOfLines={1} style={styles.rowMeta}>
             {item.startTime}–{end} · {formatDuration(item.durationMinutes)}{usesRealTime ? ' · tempo real' : ''}
           </Text>
+          {!!tendencyText && <Text numberOfLines={1} style={styles.rowNote}>{tendencyText}</Text>}
           {item.repeats && !clash && <Text style={styles.rowNote}>Também está noutra lista.</Text>}
           {clash && (
             <View style={styles.clash}>

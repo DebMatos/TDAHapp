@@ -82,6 +82,16 @@ export function DrawerNavContent(props) {
           <Ionicons name="moon-outline" size={22} color={colors.text} />
           <Text style={[styles.primaryText, { color: colors.text }]}>Planear amanhã</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => props.navigation.navigate('TimeReview')}
+          accessibilityRole="button"
+          accessibilityLabel="O meu tempo"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="stats-chart-outline" size={22} color={colors.text} />
+          <Text style={[styles.primaryText, { color: colors.text }]}>O meu tempo</Text>
+        </TouchableOpacity>
 
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.textMuted }]}>DEFINIÇÕES</Text>
         <TouchableOpacity

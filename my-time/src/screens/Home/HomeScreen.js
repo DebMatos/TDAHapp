@@ -1094,6 +1094,9 @@ export default function TimelineScreen() {
         goToNowRequest={goToNowRequest}
         completedTasks={totalCompletedTasks}
         totalTasks={visibleTasks.length}
+        onSummaryPress={() => navigation.navigate('TimeReview', {
+          day: selectedTimelineDateKey, request: Date.now(),
+        })}
       />
 
       <TaskBanner

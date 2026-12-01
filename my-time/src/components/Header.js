@@ -82,6 +82,7 @@ export default function Header({
   goToNowRequest = 0,
   completedTasks = 0,
   totalTasks = 0,
+  onSummaryPress,
 }) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -141,12 +142,21 @@ export default function Header({
           {`${monthName}`}
         </Text>
 
-        <View style={[styles.tasksPill, styles.centerTasksContainer]}>
+        {/* Atalho para "O meu tempo" no dia escolhido. */}
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={`${completedTasks} de ${totalTasks} completas. Ver o meu tempo deste dia`}
+          disabled={!onSummaryPress}
+          onPress={onSummaryPress}
+          activeOpacity={0.7}
+          hitSlop={4}
+          style={[styles.tasksPill, styles.centerTasksContainer]}
+        >
           <Ionicons name="checkmark-done" size={16} color={colors.success} />
           <Text
             style={styles.tasksText}
           >{`${completedTasks}/${totalTasks} completas`}</Text>
-        </View>
+        </TouchableOpacity>
 
         <TaskSyncStatus />
       </View>

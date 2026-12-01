@@ -134,6 +134,13 @@ export const createTaskExecutionService = ({
       .sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
   };
 
+  // Todas as sessões visíveis da conta, para as vistas de dia e semana.
+  const getAllSessions = async () => {
+    const userId = getUser?.();
+    await writeQueue;
+    return (await load(userId)).filter((session) => !isSessionDeleted(session));
+  };
+
   const replaceSession = (sessionId, build) => {
     const userId = getUser?.();
     return enqueue(async () => {
@@ -169,6 +176,7 @@ export const createTaskExecutionService = ({
     getTrackedDurationMs,
     getRecordedDurationMs,
     getTaskSessions,
+    getAllSessions,
   };
 };
 
@@ -184,3 +192,4 @@ export const getRecordedDurationMs = taskExecutionService.getRecordedDurationMs;
 export const getTaskSessions = taskExecutionService.getTaskSessions;
 export const updateSessionTimes = taskExecutionService.updateSessionTimes;
 export const deleteSession = taskExecutionService.deleteSession;
+export const getAllSessions = taskExecutionService.getAllSessions;

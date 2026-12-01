@@ -75,8 +75,8 @@ screen, remains disabled offline or while busy, and keeps its dimensions stable.
 The screen is reachable from both the summary overlay and the navigation drawer.
 
 The navigation drawer separates where people go from what they configure, without a
-submenu. Agenda comes first as the only main destination besides the timeline (22 px
-icon in `text`, 16 px bold label). A muted “DEFINIÇÕES” caption groups Categorias,
+submenu. The main destinations besides the timeline come first — Agenda, Planear amanhã
+and O meu tempo (22 px icon in `text`, 16 px bold label). A muted “DEFINIÇÕES” caption groups Categorias,
 Notificações and the Tema row with its switch (20 px `textMuted` icons, 15 px medium
 labels). Sync is a status, not a destination: the footer shows one quiet line with the
 current sync icon and label (“Tudo sincronizado”, “2 alterações por enviar”, “Sem
@@ -400,6 +400,11 @@ time replaces the planned duration; unchecked rows fade the glyph and title. A t
 offered by more than one list reads “Também está noutra lista.” An overlap is a neutral
 `textSecondary` line (“Ao mesmo tempo que “…””), never danger red.
 
+A copy whose category has a noteworthy tendency in the last 28 days (at least three
+completed tasks with recorded time, ±20% from planned) adds one muted line, “Costuma
+demorar mais (1,5×)” or “Costuma demorar menos (70%)”, unless its duration already comes
+from recorded time. It is advice, never a correction: the duration is not changed.
+
 Suggestions already in the day (matched by title) never disappear: they stay in their
 section with a muted check instead of a checkbox, read “No dia · HH:MM–HH:MM · dur” and
 add “Sugerido HH:MM · dur” when the day differs from the suggestion. Once every
@@ -409,6 +414,32 @@ the empty state; the mascot empty state is only for days with no suggestions and
 tasks. The footer shows the selected total (“3 selecionadas”) on the left and the ↑
 save button on the right, and is hidden when nothing is left to choose; there is no
 filled primary pill.
+
+“O meu tempo” shows only what was done, never what is missing, on the surface canvas
+with the shared centered 18 px header and the shared segmented bar “Dia | Semana” (the
+two views are different data and stay separate). Each view has one quiet navigator
+(chevrons around a muted label: “Hoje”, “Ontem”, the date, “Esta semana”, “Semana
+passada”). A done task belongs to its planned timeline day, so closing it late does not
+move it; only tasks without a date fall back to the day they were completed. Time is an
+extra: recorded time when it exists, otherwise the planned duration marked with “~”,
+because tracking is optional. In the day view a task's time counts only that day's
+sessions, so time worked on other days is never counted twice; it appears on those
+days as progress. The day list is grouped by category (most tasks done first, then most
+time): a header row with the category glyph in its color, the name in 14 px
+`textSecondary` and a muted “2 tarefas · 1h 20” total, then its tasks as title-only rows
+indented under the name with the time right-aligned. Progress on a task not done that
+day stays in its category, after the done ones, with “avançaste · 30 min”. The summary is a 22 px bold line (“Fizeste 5 tarefas”) with the
+muted time below; the mascot appears only when nothing was done. Week category rows follow
+the Agenda language — bare category glyph, title, time right-aligned in tabular figures
+— and section captions are muted 13 px. The week view adds a seven-day strip under the
+summary (count above a `selection` bar scaled to the best day, a 4 px `surfaceMuted`
+stub on empty days, short weekday below, today in `selectionText`, future days faint
+and disabled); tapping a day opens it in the day view. Below it shows one positive
+highlight — the strongest of “more than last week”, “tasks on N days”, “best day” — and
+the category bars; there is no negative comparison. A load failure offers “Tentar
+novamente”. Besides the drawer, the timeline header's “n/m completas” pill is a shortcut:
+it opens “O meu tempo” in the day view on the selected timeline day (a future day opens
+today).
 
 ## Do's and Don'ts
 
