@@ -11,11 +11,15 @@ import {
   finishTask, getActiveSession, getTaskSessions, startTask, subscribeSessions,
 } from './taskExecutionService';
 import { getTaskDurationMs } from '../domain/taskSessionModel';
+import {
+  buildTomorrowProposal, proposalSize, shiftDateKey, timelineTodayKey,
+} from '../domain/tomorrowPlan';
 import { syncTaskSessions } from './taskSessionSyncService';
 import { formatTimeFromMinutes } from '../utils/time';
 import { dateInputToStorageDate, formatDateForInput, postponeSchedule } from '../utils/taskDateInput';
 import {
-  endPlan, normalizeReminderPreferences, reminderPlan, reminderVersion, startPlan,
+  endPlan, nextPlanFireAt, normalizePlanPreferences, normalizeReminderPreferences,
+  planReminder, reminderPlan, reminderVersion, startPlan,
 } from './taskReminderPlan';
 
 const category = 'mytime-task-reminder';
@@ -26,6 +30,8 @@ const endCategory = 'mytime-task-end';
 const endActions = { finish: 'finish', complete: 'complete', snooze: '15' };
 const endSnoozeMinutes = 15;
 const endSnoozeKey = 'mytime:task-end-snooze';
+const planCategory = 'mytime-plan-tomorrow';
+const planPreferenceKey = 'mytime:plan-preferences';
 const channel = 'task-reminders';
 const backgroundTask = 'mytime-reminder-action';
 const preferenceKey = 'mytime:task-reminder-preferences';
@@ -49,6 +55,39 @@ export async function readReminderPreferences() {
   const stored = JSON.parse(await AsyncStorage.getItem(preferenceKey) ?? 'null');
   return normalizeReminderPreferences(stored);
 }
+
+export async function readPlanPreferences() {
+  const stored = JSON.parse(await AsyncStorage.getItem(planPreferenceKey) ?? 'null');
+  return normalizePlanPreferences(stored);
+}
+
+// Pedidos para abrir o ecrã "Planear amanhã" vindos do aviso da noite.
+// Guarda o último até o ecrã principal subscrever (app aberta pelo aviso).
+const planListeners = new Set();
+const handledPlanRequests = new Set();
+let pendingPlanRequest = null;
+const emitPlanRequest = (request) => {
+  if (handledPlanRequests.has(request.id)) return;
+  handledPlanRequests.add(request.id);
+  if (planListeners.size === 0) { pendingPlanRequest = request; return; }
+  for (const listener of planListeners) listener(request);
+};
+export const subscribePlanRequests = (listener) => {
+  planListeners.add(listener);
+  if (pendingPlanRequest) {
+    const request = pendingPlanRequest;
+    pendingPlanRequest = null;
+    listener(request);
+  }
+  Notifications.getLastNotificationResponseAsync?.().then(response => {
+    const request = response?.notification?.request;
+    if (request?.content?.data?.kind === planCategory &&
+        response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      emitPlanRequest({ id: request.identifier, targetDay: request.content.data.targetDay });
+    }
+  }).catch(report);
+  return () => planListeners.delete(listener);
+};
 
 const configureChannel = async () => {
   if (Platform.OS === 'android') {
@@ -83,7 +122,7 @@ export const requestReminderPermission = async () => {
   return getReminderPermission();
 };
 
-const kinds = [category, startCategory, endCategory];
+const kinds = [category, startCategory, endCategory, planCategory];
 const isReminder = request => kinds.includes(request.content.data?.kind);
 
 // Sessão em curso e tempo já registado antes dela; sem conta local, não há sessão.
@@ -108,9 +147,12 @@ async function reconcile() {
   if (owner === undefined) return;
   const userId = owner;
   const preferences = await readReminderPreferences();
+  const planPreferences = await readPlanPreferences();
   const permission = await getReminderPermission();
   const granted = preferences.enabled && permission === 'granted';
-  const tasks = userId && granted ? (await loadTasksSnapshot()).tasks : [];
+  const planGranted = planPreferences.enabled && permission === 'granted';
+  const allTasks = userId && (granted || planGranted) ? (await loadTasksSnapshot()).tasks : [];
+  const tasks = granted ? allTasks : [];
   const now = Date.now();
   // Com antecedência 0 o aviso "Vais começar?" já cobre a hora de início.
   const plans = tasks.flatMap(task => [
@@ -121,6 +163,17 @@ async function reconcile() {
   if (active) {
     const task = tasks.find(item => item.id === active.session.taskId);
     const plan = endPlan(task, active.session, active.previousMs, active.snoozeUntil, now, userId, endCategory);
+    if (plan) plans.push(plan);
+  }
+  if (userId && planGranted) {
+    const fireAt = nextPlanFireAt(planPreferences.time, now);
+    const targetDay = shiftDateKey(timelineTodayKey(new Date(fireAt)), 1);
+    const proposal = buildTomorrowProposal({
+      tasks: allTasks, targetDay, todayDay: timelineTodayKey(new Date(fireAt)),
+    });
+    const plan = planReminder({
+      fireAt, targetDay, suggestions: proposalSize(proposal), userId, kind: planCategory,
+    });
     if (plan) plans.push(plan);
   }
   plans.sort((a, b) => a.fireAt - b.fireAt);
@@ -160,6 +213,8 @@ async function reconcile() {
   const valid = new Set(tasks.filter(task => task.status === 'pending')
     .map(task => reminderVersion(task)));
   for (const { request } of presented) {
+    // O aviso da noite fica até a pessoa lhe tocar ou o dispensar.
+    if (request.content.data?.kind === planCategory) continue;
     if (isReminder(request) && (request.content.data.userId !== userId ||
         !valid.has(request.content.data.version) || request.content.data.lead !== preferences.lead)) {
       if (request.content.data.kind === endCategory) {
@@ -222,6 +277,10 @@ async function reconcile() {
 export const refreshTaskReminders = () => serialize(reconcile);
 export const saveReminderPreferences = preferences => serialize(async () => {
   await AsyncStorage.setItem(preferenceKey, JSON.stringify(preferences));
+  await reconcile();
+});
+export const savePlanPreferences = preferences => serialize(async () => {
+  await AsyncStorage.setItem(planPreferenceKey, JSON.stringify(normalizePlanPreferences(preferences)));
   await reconcile();
 });
 
@@ -291,6 +350,12 @@ async function endFromReminder(data, request, action) {
 async function handleResponse(response) {
   const request = response?.notification?.request;
   const data = request?.content?.data;
+  if (data?.kind === planCategory) {
+    if (response?.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      emitPlanRequest({ id: request.identifier, targetDay: data.targetDay });
+    }
+    return;
+  }
   if (data?.kind === endCategory) {
     const action = Object.values(endActions).find(value => value === response?.actionIdentifier);
     if (!action) return;

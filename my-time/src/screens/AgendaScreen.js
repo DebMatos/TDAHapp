@@ -262,6 +262,13 @@ export default function AgendaScreen({ navigation }) {
           );
         })}
       </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Planear amanhã"
+        onPress={() => navigation.navigate('PlanTomorrow', { request: Date.now() })}
+        style={({ pressed }) => [styles.planAction, pressed && styles.pressed]}>
+        <Ionicons name="moon-outline" size={17} color={colors.selectionText} />
+        <Text style={styles.planActionText}>Planear amanhã</Text>
+        <Ionicons name="arrow-forward" size={17} color={colors.selectionText} />
+      </Pressable>
       {dateHeader}
       <SectionList
         sections={sections}
@@ -303,6 +310,8 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   dateButton: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   dateLabel: { color: colors.text, fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  planAction: { minHeight: 44, marginHorizontal: 20, marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
+  planActionText: { flex: 1, color: colors.selectionText, fontSize: 14, fontWeight: '600' },
   timelineAction: { minHeight: 40, alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 },
   timelineActionText: { color: colors.selectionText, fontSize: 13, fontWeight: '600' },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 32 },

@@ -3,11 +3,12 @@ import { AppState, Keyboard, Linking, ScrollView, StyleSheet, Switch, Text, Text
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
-import { reminderLeadFromInput, reminderUnits } from '../services/taskReminderPlan';
+import { planTimeOptions, reminderLeadFromInput, reminderUnits } from '../services/taskReminderPlan';
 import {
-  getReminderPermission, readReminderPreferences, remindersSupported,
-  requestReminderPermission, saveReminderPreferences,
+  getReminderPermission, readPlanPreferences, readReminderPreferences, remindersSupported,
+  requestReminderPermission, savePlanPreferences, saveReminderPreferences,
 } from '../services/taskReminders';
+import { formatTimeFromMinutes } from '../utils/time';
 
 const units = { minutes: 'Minutos', hours: 'Horas', days: 'Dias' };
 const presets = [
@@ -29,6 +30,7 @@ export default function NotificationSettingsScreen({ navigation }) {
   const [customOpen, setCustomOpen] = useState(false);
   const draftRef = useRef(null);
   const latest = useRef(null);
+  const [planPreferences, setPlanPreferences] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -42,6 +44,9 @@ export default function NotificationSettingsScreen({ navigation }) {
           setPreferences(value);
         }
       })
+      .catch(() => { if (active) setError('Não foi possível carregar as preferências.'); });
+    readPlanPreferences()
+      .then(value => { if (active) setPlanPreferences(value); })
       .catch(() => { if (active) setError('Não foi possível carregar as preferências.'); });
     void refreshPermission();
     const subscription = AppState.addEventListener('change', state => {
@@ -67,6 +72,20 @@ export default function NotificationSettingsScreen({ navigation }) {
         latest.current = stored;
         setPreferences(stored);
       }
+    }
+  };
+
+  const savePlan = async changes => {
+    const previous = planPreferences;
+    if (!previous) return;
+    const next = { ...previous, ...changes };
+    setPlanPreferences(next);
+    setError('');
+    try {
+      await savePlanPreferences(next);
+    } catch {
+      setPlanPreferences(previous);
+      setError('Não foi possível atualizar o aviso da noite. Tenta novamente.');
     }
   };
 
@@ -169,7 +188,7 @@ export default function NotificationSettingsScreen({ navigation }) {
         {!remindersSupported && (
           <Text style={[styles.note, { color: colors.textSecondary }]}>Os avisos estão disponíveis na aplicação móvel.</Text>
         )}
-        {remindersSupported && notificationsEnabled && permission && permission !== 'granted' && (
+        {remindersSupported && (notificationsEnabled || planPreferences?.enabled) && permission && permission !== 'granted' && (
           <View style={styles.permission}>
             <Text style={[styles.note, { color: colors.textSecondary }]}>{permissionMessage}</Text>
             <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={authorize}
@@ -224,6 +243,41 @@ export default function NotificationSettingsScreen({ navigation }) {
             )}
           </View>
         )}
+        {remindersSupported && planPreferences && (
+          <View style={styles.planSection}>
+            <View style={styles.switchRow}>
+              <View style={styles.switchCopy}>
+                <Text style={[styles.switchLabel, { color: colors.text }]}>Propor o plano de amanhã</Text>
+                <Text style={[styles.note, { color: colors.textSecondary }]}>
+                  À noite, a app prepara o dia seguinte a partir da semana passada e do que ficou por fazer.
+                </Text>
+              </View>
+              <Switch accessibilityLabel="Propor o plano de amanhã" value={planPreferences.enabled}
+                onValueChange={enabled => void savePlan({ enabled })}
+                trackColor={{ false: colors.surfaceMuted, true: colors.selectionSoft }}
+                thumbColor={planPreferences.enabled ? colors.selection : colors.textMuted}
+                ios_backgroundColor={colors.surfaceMuted} />
+            </View>
+            {planPreferences.enabled && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Hora do aviso da noite">
+                <Text accessibilityRole="header" style={[styles.question, { color: colors.textSecondary }]}>A que horas?</Text>
+                {planTimeOptions.map(time => {
+                  const checked = planPreferences.time === time;
+                  const label = formatTimeFromMinutes(time);
+                  return (
+                    <TouchableOpacity key={time} accessibilityRole="radio" accessibilityLabel={label}
+                      accessibilityState={{ checked }} onPress={() => void savePlan({ time })}
+                      style={styles.option} activeOpacity={0.7}>
+                      <Ionicons name={checked ? 'radio-button-on' : 'radio-button-off'} size={22}
+                        color={checked ? colors.selectionIndicator : colors.textMuted} />
+                      <Text style={[styles.optionText, { color: checked ? colors.selectionText : colors.text, fontWeight: checked ? '700' : '500' }]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -242,6 +296,8 @@ const styles = StyleSheet.create({
   permissionAction: { minHeight: 44, alignSelf: 'flex-start', justifyContent: 'center' },
   permissionActionText: { fontSize: 14, fontWeight: '600' },
   leadSection: { marginTop: 20 },
+  planSection: { marginTop: 28 },
+  switchCopy: { flex: 1, gap: 2, paddingVertical: 8 },
   question: { fontSize: 14, fontWeight: '600', marginBottom: 4 },
   option: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 14 },
   optionText: { fontSize: 16 },

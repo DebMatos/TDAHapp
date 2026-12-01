@@ -385,6 +385,31 @@ discards unconfirmed text. Date and time pickers enter from above (negative Y to
 zero), occupy real space, and push the following fields down. Start/end/duration,
 postponement and save calculations remain owned by Details.
 
+The “Planear amanhã” screen (“Planear o dia” when the target is not tomorrow) uses the
+surface canvas with the shared centered 18 px header. The date is the one large line
+(“Terça-feira, 2 de dezembro”, never repeating “Amanhã”), followed by one muted status
+line. Both sources are shown together so they can be combined, each as a muted 13 px
+caption without hints: “Como na semana passada” (checked by default), “Como hoje” /
+“Como ontem” for the previous day (unchecked by default), “Ficou por fazer hoje”
+(unchecked; these tasks move, they are never also offered as copies) and “Outras no
+dia” for planned tasks no suggestion matches. A section with more than one open row
+shows a quiet “Marcar todas / Desmarcar todas” text action at its end. Rows are
+borderless and follow the Agenda language: a checkbox in `selectionIndicator`, the bare
+category glyph, the title and “HH:MM–HH:MM · dur”, adding “· tempo real” when recorded
+time replaces the planned duration; unchecked rows fade the glyph and title. A title
+offered by more than one list reads “Também está noutra lista.” An overlap is a neutral
+`textSecondary` line (“Ao mesmo tempo que “…””), never danger red.
+
+Suggestions already in the day (matched by title) never disappear: they stay in their
+section with a muted check instead of a checkbox, read “No dia · HH:MM–HH:MM · dur” and
+add “Sugerido HH:MM · dur” when the day differs from the suggestion. Once every
+last-week suggestion is in the day, the status line becomes “Plano aplicado. Está tudo
+no dia.” (or “… Ainda podes juntar o que faltar.”) in `selectionText` with a check, not
+the empty state; the mascot empty state is only for days with no suggestions and no
+tasks. The footer shows the selected total (“3 selecionadas”) on the left and the ↑
+save button on the right, and is hidden when nothing is left to choose; there is no
+filled primary pill.
+
 ## Do's and Don'ts
 
 - Publish state only after persistence succeeds.

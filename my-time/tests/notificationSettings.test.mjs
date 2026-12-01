@@ -42,6 +42,9 @@ function mount(colors, permissionValue = 'blocked', stored = plan.defaultReminde
     getReminderPermission: async () => permissionValue,
     readReminderPreferences: async () => stored,
     saveReminderPreferences: async value => writes.push(value),
+    readPlanPreferences: async () => plan.defaultPlanPreferences,
+    savePlanPreferences: async () => {},
+    formatTimeFromMinutes: minutes => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`,
     ...Object.fromEntries(['View', 'Text', 'ScrollView', 'Switch', 'TextInput', 'TouchableOpacity', 'SafeAreaView', 'Ionicons'].map(name => [name, name])),
   };
   const screen = new Function(...Object.keys(context), compiled + '\nreturn NotificationSettingsScreen;')(...Object.values(context));

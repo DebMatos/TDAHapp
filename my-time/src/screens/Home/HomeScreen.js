@@ -59,6 +59,7 @@ import { getChronometerDurationMs } from '../../utils/trackingChronometer';
 import { getContextualTaskCountdowns } from '../../utils/taskCountdown';
 import { startMinuteClock } from '../../utils/minuteClock';
 import { dateFromKey } from '../../utils/agendaModel';
+import { subscribePlanRequests } from '../../services/taskReminders';
 import { getHomeScreenStyles } from './HomeScreen.styles';
 import { getFloatingButtonStyles } from '../../theme/styles/buttons.styles';
 import {
@@ -252,6 +253,10 @@ export default function TimelineScreen() {
         navigation.openDrawer();
 
   };
+  // Tocar no aviso "Planear amanhã" abre a proposta, mesmo com a app fechada.
+  useEffect(() => subscribePlanRequests(({ targetDay }) => {
+    navigation.navigate('PlanTomorrow', { targetDay, request: Date.now() });
+  }), [navigation]);
   const { colors, isDark } = useTheme();
   const styles = getHomeScreenStyles(isDark);
   const buttonStyles = getFloatingButtonStyles(isDark);

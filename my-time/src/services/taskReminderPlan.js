@@ -7,6 +7,38 @@ export function reminderLeadFromInput(input, unit) {
   return Number.isSafeInteger(lead) && lead > 0 ? lead : null;
 }
 
+// Aviso da noite "Planear amanhã".
+export const defaultPlanPreferences = { enabled: true, time: 21 * 60 };
+export const planTimeOptions = [20 * 60, 21 * 60, 22 * 60, 23 * 60];
+export function normalizePlanPreferences(stored) {
+  const time = Number.isSafeInteger(stored?.time) && stored.time >= 0 && stored.time < 24 * 60
+    ? stored.time : defaultPlanPreferences.time;
+  return { enabled: typeof stored?.enabled === 'boolean' ? stored.enabled : true, time };
+}
+
+// Próxima ocorrência da hora escolhida (hoje, ou amanhã se já passou).
+export function nextPlanFireAt(time, now) {
+  const date = new Date(now);
+  date.setHours(Math.floor(time / 60), time % 60, 0, 0);
+  if (date.getTime() <= now) date.setDate(date.getDate() + 1);
+  return date.getTime();
+}
+
+export function planReminder({ fireAt, targetDay, suggestions, userId, kind }) {
+  if (!suggestions) return null;
+  const key = JSON.stringify([kind, userId, fireAt, targetDay, suggestions]);
+  return {
+    key, fireAt, taskId: null, plannedAt: targetDay,
+    content: {
+      title: 'Planear amanhã',
+      body: suggestions === 1
+        ? 'Há 1 sugestão para amanhã. Queres ver?'
+        : `Há ${suggestions} sugestões para amanhã. Queres ver?`,
+      data: { kind, key, userId, targetDay },
+    },
+  };
+}
+
 export function normalizeReminderPreferences(stored) {
   const lead = Number.isSafeInteger(stored?.lead) && stored.lead >= 0
     ? stored.lead : defaultReminderPreferences.lead;

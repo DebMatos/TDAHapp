@@ -6,6 +6,8 @@ const source = name => readFileSync(new URL('../src/' + name, import.meta.url), 
 const load = code => import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const plan = await load(source('services/taskReminderPlan.js'));
 const dates = await load(source('utils/taskDateInput.js'));
+const tomorrow = await load(source('domain/tomorrowPlan.js')
+  .replace("import { TIMELINE_START_MINUTES } from '../constants/timeline';", 'const TIMELINE_START_MINUTES = 420;'));
 const code = source('services/taskReminders.native.js').replace(/^import [\s\S]*?;\n/gm, '').replace(/export /g, '');
 const until = async predicate => {
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -24,7 +26,7 @@ test('holds one reminder per task, reconciles settings and applies one offline a
   const settings = new Map();
   let writes = 0;
   const context = {
-    ...plan, ...dates,
+    ...plan, ...dates, ...tomorrow,
     AsyncStorage: { getItem: async key => settings.get(key), setItem: async (key, value) => settings.set(key, value) },
     AppState: { currentState: 'active', addEventListener() {} }, Platform: { OS: 'android' },
     Notifications: {
@@ -178,7 +180,7 @@ test('service checks and requests exact alarms after notification permission', a
   let exactGranted = false;
   let exactRequests = 0;
   const context = {
-    ...plan, ...dates,
+    ...plan, ...dates, ...tomorrow,
     AsyncStorage: { getItem: async () => null, setItem: async () => {} },
     AppState: { currentState: 'active', addEventListener() {} }, Platform: { OS: 'android' },
     Notifications: {
@@ -213,7 +215,7 @@ test('"Começar" on the start notification opens a session in the background', a
   const calls = [];
   const scheduled = new Map();
   const context = {
-    ...plan, ...dates,
+    ...plan, ...dates, ...tomorrow,
     AsyncStorage: { getItem: async () => null, setItem: async () => {} },
     AppState: { currentState: 'background', addEventListener() {} }, Platform: { OS: 'android' },
     Notifications: {
@@ -272,7 +274,7 @@ test('"Já acabaste?" follows the running session and its three actions', async 
   const scheduled = new Map();
   const settings = new Map();
   const context = {
-    ...plan, ...dates,
+    ...plan, ...dates, ...tomorrow,
     AsyncStorage: {
       getItem: async key => settings.get(key) ?? null, setItem: async (key, value) => settings.set(key, value),
       removeItem: async key => settings.delete(key),
@@ -341,4 +343,86 @@ test('"Já acabaste?" follows the running session and its three actions', async 
   calls.length = 0;
   await background({ data: { actionIdentifier: 'finish', notification: { request: { identifier: 'old', content: { data: { kind: 'mytime-task-end', userId: 'user', sessionId: 's2', taskId: 'a' } } } } } });
   assert.deepEqual(calls, []);
+});
+
+test('evening plan notification counts suggestions and opens the plan screen', async () => {
+  const realNow = Date.now;
+  // Segunda 30/11/2026 às 18:00; a terça passada tinha uma tarefa.
+  Date.now = () => new Date(2026, 10, 30, 18, 0).getTime();
+  try {
+    const tasks = [
+      { id: 'g', title: 'Ginásio', date: '2026-11-24', startTime: '08:00', durationMinutes: 60, status: 'completed', updatedAt: '1' },
+      { id: 'b', title: 'Banco', date: '2026-11-30', startTime: '11:00', durationMinutes: 30, status: 'pending', updatedAt: '1' },
+    ];
+    let auth;
+    let respond;
+    const scheduled = new Map();
+    const settings = new Map([['mytime:task-reminder-preferences', JSON.stringify({ enabled: false, lead: 15 })]]);
+    const context = {
+      ...plan, ...dates, ...tomorrow,
+      AsyncStorage: {
+        getItem: async key => settings.get(key) ?? null, setItem: async (key, value) => settings.set(key, value),
+        removeItem: async key => settings.delete(key),
+      },
+      AppState: { currentState: 'active', addEventListener() {} }, Platform: { OS: 'android' },
+      Notifications: {
+        DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
+        AndroidImportance: { DEFAULT: 3 }, SchedulableTriggerInputTypes: { DATE: 'date' },
+        setNotificationHandler() {}, addNotificationReceivedListener() {},
+        addNotificationResponseReceivedListener: fn => { respond = fn; },
+        registerTaskAsync: async () => {}, setNotificationChannelAsync: async () => {},
+        getPermissionsAsync: async () => ({ granted: true }),
+        getExactAlarmPermissionsAsync: async () => ({ granted: true }),
+        getAllScheduledNotificationsAsync: async () => [...scheduled.values()],
+        cancelScheduledNotificationAsync: async id => scheduled.delete(id),
+        getPresentedNotificationsAsync: async () => [], dismissNotificationAsync: async () => {},
+        getLastNotificationResponseAsync: async () => null,
+        setNotificationCategoryAsync: async () => {},
+        scheduleNotificationAsync: async request => {
+          scheduled.set(request.content.data.key, { ...request, identifier: request.content.data.key });
+        },
+      },
+      TaskManager: { defineTask() {}, isTaskRegisteredAsync: async () => true },
+      supabase: { auth: { onAuthStateChange: fn => { auth = fn; } } },
+      setTaskRepositoryUser() {}, subscribeTasks() {}, setTaskSessionRepositoryUser() {},
+      subscribeSessions() {}, syncTaskSessions: async () => {},
+      getActiveSession: async () => null, getTaskSessions: async () => [], getTaskDurationMs: () => 0,
+      finishTask: async () => {}, startTask: async () => {},
+      loadTasksSnapshot: async () => ({ tasks }),
+      updateTaskFromReminder: async () => false, formatTimeFromMinutes: () => '',
+    };
+    const api = new Function(...Object.keys(context), code + '\nreturn { refreshTaskReminders, savePlanPreferences, subscribePlanRequests };')(...Object.values(context));
+    auth('INITIAL_SESSION', { user: { id: 'user' } });
+    await api.refreshTaskReminders();
+    const plans = () => [...scheduled.values()].filter(item => item.content.data.kind === 'mytime-plan-tomorrow');
+    // Os avisos de tarefas estão desligados, mas o da noite não.
+    assert.equal(scheduled.size, 1);
+    assert.equal(plans()[0].trigger.date, new Date(2026, 10, 30, 21, 0).getTime());
+    assert.equal(plans()[0].content.data.targetDay, '2026-12-01');
+    assert.match(plans()[0].content.body, /Há 2 sugestões/);
+
+    // 17:00 já passou: o aviso seria amanhã para quarta, que não tem sugestões.
+    await api.savePlanPreferences({ enabled: true, time: 17 * 60 });
+    assert.equal(plans().length, 0);
+    tasks.push({ id: 'l', title: 'Ler', date: '2026-11-25', startTime: '22:00', durationMinutes: 30, status: 'pending', updatedAt: '1' });
+    await api.refreshTaskReminders();
+    assert.equal(plans()[0].trigger.date, new Date(2026, 11, 1, 17, 0).getTime());
+    assert.equal(plans()[0].content.data.targetDay, '2026-12-02');
+    assert.match(plans()[0].content.body, /Há 1 sugestão/);
+
+    await api.savePlanPreferences({ enabled: false, time: 17 * 60 });
+    assert.equal(plans().length, 0);
+
+    // Tocar no aviso antes de o ecrã subscrever: o pedido fica guardado.
+    const request = { identifier: 'n1', content: { data: { kind: 'mytime-plan-tomorrow', targetDay: '2026-12-01' } } };
+    respond({ actionIdentifier: 'expo.modules.notifications.actions.DEFAULT', notification: { request } });
+    await new Promise(resolve => setImmediate(resolve));
+    const received = [];
+    api.subscribePlanRequests(value => received.push(value));
+    respond({ actionIdentifier: 'expo.modules.notifications.actions.DEFAULT', notification: { request } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(received, [{ id: 'n1', targetDay: '2026-12-01' }]);
+  } finally {
+    Date.now = realNow;
+  }
 });
