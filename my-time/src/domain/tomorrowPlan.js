@@ -64,7 +64,7 @@ export const timelineTodayKey = (now = new Date()) => {
  * (marcado por omissão) e o dia anterior (desmarcado). Sugestões que já estão
  * no dia não desaparecem: ficam com `planned` para se ver o que foi aplicado.
  */
-export const PLAN_SOURCE_OFFSETS = { week: -7, day: -1 };
+const PLAN_SOURCE_OFFSETS = { week: -7, day: -1 };
 
 export const planSourceDay = (targetDay, source = 'week') =>
   shiftDateKey(targetDay, PLAN_SOURCE_OFFSETS[source] ?? PLAN_SOURCE_OFFSETS.week);
@@ -179,13 +179,6 @@ export const findProposalOverlaps = (items, alreadyPlanned = []) => {
     if (clash) overlaps.set(item.id, clash.title);
   }
   return overlaps;
-};
-
-export const describeTargetDay = (targetDay, todayDay) => {
-  const diff = Math.round((keyToDate(targetDay) - keyToDate(todayDay)) / DAY_MS);
-  const label = new Intl.DateTimeFormat('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' })
-    .format(keyToDate(targetDay));
-  return diff === 1 ? `Amanhã, ${label}` : diff === 0 ? `Hoje, ${label}` : label;
 };
 
 // Data do dia planeado, sem "Amanhã" (o título do ecrã já o diz): "Terça-feira, 2 de dezembro".

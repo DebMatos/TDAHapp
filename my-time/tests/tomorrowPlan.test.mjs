@@ -9,7 +9,7 @@ const source = fs.readFileSync(new URL('../src/domain/tomorrowPlan.js', import.m
 const context = vm.createContext({ Date, Math, Map, Intl, Number, String, TIMELINE_START_MINUTES: 7 * 60 });
 vm.runInContext(source + `
 globalThis.api = { buildTomorrowProposal, findProposalOverlaps, timelineTodayKey, timelineDayOf,
-  shiftDateKey, proposalSize, describeTargetDay, formatTargetDay, describeSourceDay, isPlanApplied };`, context);
+  shiftDateKey, proposalSize, formatTargetDay, describeSourceDay, isPlanApplied };`, context);
 const { api } = context;
 
 const task = (id, date, startTime, extra = {}) => ({
@@ -120,10 +120,6 @@ test('month boundaries and overlaps', () => {
   assert.equal(overlaps.get('week:A'), 'B');
   assert.equal(overlaps.get('week:B'), 'A');
   assert.equal(overlaps.get('week:C'), 'Marcada');
-});
-
-test('describes the target day', () => {
-  assert.match(api.describeTargetDay(target, today), /^Amanhã, terça-feira/);
 });
 
 test('formats the target date without repeating the relative day', () => {

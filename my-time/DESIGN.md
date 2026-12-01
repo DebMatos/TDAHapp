@@ -60,6 +60,32 @@ Retain the application’s platform font and existing task-sheet hierarchy.
 
 ## Layout
 
+Day periods have one definition (`domain/dayPeriods.js`): Início do dia 07–09, Manhã
+09–12, Almoço 12–14, Tarde 14–18, Noite 18–23 and Descanso 23–07, each with an icon and
+the color index used by `timelineSegments` (rail bands) and `timeOfDay` (hour dots and
+icon). The timeline day still starts at 07:00.
+
+“Períodos do dia” (drawer, under DEFINIÇÕES after Categorias) edits them. There are always
+six periods; icon and color belong to the position. Each row is borderless: the icon in
+its `timeOfDay` color, the name as a borderless 15 px field (max 20 characters, empty
+restores the default name, saved on end of editing) and the “HH:MM–HH:MM” range at its
+end. The first period always starts at 07:00 and its range is muted and not pressable.
+Tapping another range expands the shared inline time picker below the row (“Começa às”),
+like session editing but without the mascot “hora atual” shortcut, since the current
+time means nothing for a period boundary; a valid start saves immediately and moves the previous period's
+end with it. Starts must follow the day order and keep each period at least 30 minutes;
+otherwise one short `danger` line explains why and nothing is saved. A quiet “Repor
+predefinição” appears only when something differs from the default. Periods are stored
+only on this device (like the theme) and invalid stored data falls back to the default. The header no longer counts tasks — a
+count shows what is missing. On today it shows a countdown of the current period only,
+between the month and sync: the period icon in its `timeOfDay` color, “Tarde · restam
+2h15” (name 13 px `textSecondary`, remaining time `textMuted` in tabular figures) and a
+3 px bar under the text filled in the period's band color by the share of the period
+already passed. It updates every minute; at night it counts down “Descanso” to 07:00.
+On a past day it is replaced by a quiet “Resumo” shortcut; on a future day it is
+absent. Its accessible label reads “Tarde, até às 18:00. Restam 2h15”. Remaining time is always “Restam …”, never
+“Faltam …”: it is the difference from the plan, not something missing.
+
 `TaskSyncStatus` owns one fixed-size synchronization icon between “Agora” and
 its header menu, plus a simple contextual overlay with a summary and navigation
 to the dedicated synchronization screen. It reserves no region
@@ -145,7 +171,7 @@ borders or icon bubbles: the bare category icon, then two lines — the title an
 “09:00–10:00 · 1h” — over the category surface; the category is not repeated as text.
 Completed and abandoned states retain the timeline's neutral presentation. The
 distance indicator sits at the end of the schedule line and follows the timeline:
-the task in progress shows a small `now` dot, the hourglass and “Faltam …” in
+the task in progress shows a small `now` dot, the hourglass and “Restam …” in
 selectionText; the nearest future task shows “Daqui a …” in selectionText; others
 stay muted. There are no side bars or filled pills. Quiet indicators appear only in
 today's section, because later sections already name their day; the current and the
@@ -154,18 +180,23 @@ states use the theme mascot with neutral copy and never imply inactivity or fail
 
 The Notificações screen (drawer item “Notificações”) asks one question at a time to
 keep cognitive load low. It shares the timeline's `surface` canvas, with a centered
-18 px title between fixed 44 px header actions and a 1 px `borderSoft` bottom edge;
-it has no cards, icon bubbles, section labels or summary text. One switch row,
-“Avisar antes das tarefas”, comes first. Only while it is on does “Quanto tempo
-antes?” show a vertical radio list: 5 minutos, 15 minutos, 30 minutos, 1 hora and
-“Outro…”. A preset saves on a single tap. “Outro…” saves nothing by itself and reveals
-the numeric lead with its inline Minutos/Horas/Dias selector on one soft surface;
-a saved non-preset lead opens it directly. Radio marks use `selectionIndicator`
-and selected labels `selectionText`. In light mode the selected unit uses the filled
-selection treatment while dark mode retains the softer selection surface. The switch
-uses `selection` on the active thumb and `selectionSoft` on its track. A valid custom
-edit saves on completion. Operating-system authorization problems appear as one short
-line under the switch with its own inline recovery action.
+18 px title between fixed 44 px header actions and a 1 px `borderSoft` bottom edge; back
+returns to the previous screen. It has no cards, icon bubbles or section labels. An
+operating-system authorization problem applies to every reminder, so it sits first as
+one short line with a neutral alert icon and its own inline recovery action.
+
+Two parallel blocks follow, separated by a 1 px `borderSoft` hairline, each a switch row
+whose question appears only while it is on:
+“Avisar antes das tarefas” → “Quanto tempo antes?” and “Avisar para planear amanhã” →
+“A que horas?”. Questions are muted 13 px captions and every choice uses the shared
+segmented bar (`createSegmentStyles`, selected option lifted), never radio lists: 5 min
+| 15 min | 30 min | 1 h | Outro (spoken in full, “15 minutos”) and 20:00 | 21:00 | 22:00
+| 23:00. A choice saves on a single tap. “Outro” saves nothing by itself and reveals a
+72 px numeric field on the soft surface beside a Minutos | Horas | Dias bar; a saved
+non-preset lead opens it directly and a valid custom edit saves on completion. The
+evening block ends with one muted line, “Só avisa quando há sugestões.”, because the
+reminder is skipped on days without suggestions. Switches use `selection` on the active
+thumb and `selectionSoft` on the track.
 
 Authentication uses one quiet, centered surface in both themes. The current theme's
 mascot sits beside the My Time wordmark and the line “O teu dia, ao teu ritmo.” above
@@ -437,9 +468,8 @@ stub on empty days, short weekday below, today in `selectionText`, future days f
 and disabled); tapping a day opens it in the day view. Below it shows one positive
 highlight — the strongest of “more than last week”, “tasks on N days”, “best day” — and
 the category bars; there is no negative comparison. A load failure offers “Tentar
-novamente”. Besides the drawer, the timeline header's “n/m completas” pill is a shortcut:
-it opens “O meu tempo” in the day view on the selected timeline day (a future day opens
-today).
+novamente”. Besides the drawer, the timeline header's period countdown (today) or “Resumo”
+(past days) is a shortcut that opens “O meu tempo” in the day view on that day.
 
 ## Do's and Don'ts
 

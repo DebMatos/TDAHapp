@@ -117,7 +117,7 @@ export default function TimeReviewScreen({ navigation, route }) {
     </View>
   );
 
-  const mascot = isDark ? require('../../assets/pirilampo.png') : require('../../assets/abelha.png');
+  const mascot = isDark ? require('../../assets/prilampoInicio.png') : require('../../assets/abelhaInicio.png');
   const maxCategory = week ? Math.max(1, ...week.categories.map((entry) => entry.done)) : 1;
 
   // A mascote só aparece quando não há nada feito; com tarefas, o número fala sozinho.

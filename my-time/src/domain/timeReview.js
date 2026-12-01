@@ -136,14 +136,6 @@ export const buildEstimateLearning = ({ tasks, sessions, untilDay, now = new Dat
     .sort((a, b) => Math.abs(b.ratio - 1) - Math.abs(a.ratio - 1));
 };
 
-// Dito como informação útil para planear, não como falha.
-export const describeLearning = (entry, categoryName) => {
-  const ratio = entry.ratio.toLocaleString('pt-PT', { maximumFractionDigits: 1 });
-  return entry.ratio > 1
-    ? `${categoryName} costuma levar ${ratio}× o tempo que pões. Vale a pena dar-lhe mais espaço.`
-    : `${categoryName} costuma ficar feito mais depressa do que pensas (${Math.round(entry.ratio * 100)}% do tempo).`;
-};
-
 // Versão curta para uma linha do "Planear amanhã".
 export const describeLearningShort = (entry) => (entry.ratio > 1
   ? `Costuma demorar mais (${entry.ratio.toLocaleString('pt-PT', { maximumFractionDigits: 1 })}×)`
@@ -207,7 +199,6 @@ const WEEKDAYS_LONG = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sext
 
 export const formatWeekdayShort = (day) => WEEKDAYS_SHORT[civilDateOf(day).getDay()];
 export const formatWeekdayLong = (day) => WEEKDAYS_LONG[civilDateOf(day).getDay()];
-export const dayOfMonth = (day) => civilDateOf(day).getDate();
 
 export const formatDayLabel = (day, today) => {
   if (day === today) return 'Hoje';

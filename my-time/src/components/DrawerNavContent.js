@@ -106,6 +106,16 @@ export function DrawerNavContent(props) {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.navItem}
+          onPress={() => props.navigation.navigate('DayPeriods')}
+          accessibilityRole="button"
+          accessibilityLabel="Períodos do dia"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="partly-sunny-outline" size={20} color={colors.textMuted} />
+          <Text style={[styles.navItemText, { color: colors.text }]}>Períodos do dia</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
           onPress={() => props.navigation.navigate('NotificationSettings')}
           accessibilityRole="button"
           accessibilityLabel="Notificações"

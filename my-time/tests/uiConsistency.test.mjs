@@ -207,7 +207,7 @@ test('all form buttons expose disabled state and all fields stop editing during 
 test('drawer: Agenda first, settings grouped, sync is a status line above sign out', () => {
   const nodes = drawer().nodes();
   const texts = nodes.filter(node => node.type === 'text').map(node => node.children.flat(Infinity).join(''));
-  const order = ['Agenda', 'Planear amanhã', 'O meu tempo', 'DEFINIÇÕES', 'Categorias', 'Notificações', 'Tema', 'A verificar', 'Terminar sessão']
+  const order = ['Agenda', 'Planear amanhã', 'O meu tempo', 'DEFINIÇÕES', 'Categorias', 'Períodos do dia', 'Notificações', 'Tema', 'A verificar', 'Terminar sessão']
     .map(label => texts.indexOf(label));
   assert.ok(order.every(index => index >= 0), texts.join(' | '));
   assert.deepEqual([...order].sort((a, b) => a - b), order);

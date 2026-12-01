@@ -4,7 +4,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { createTaskSheetStyles } from '../theme/styles/taskSheets.styles';
 import { isValidTime, splitTimeInput } from '../utils/time';
 
-export default function InlineTimePicker({ value, disabled = false, onChange }) {
+// `showNow`: atalho da mascote para a hora atual; desliga-se onde "agora" não faz sentido.
+export default function InlineTimePicker({ value, disabled = false, onChange, showNow = true }) {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [draft, setDraft] = useState(() => ({ hours: value.slice(0, 2), minutes: value.slice(3) }));
@@ -107,7 +108,7 @@ export default function InlineTimePicker({ value, disabled = false, onChange }) 
             <Text style={styles.separator}>:</Text>
           </View>
         </View>
-        <TouchableOpacity
+        {showNow && <TouchableOpacity
           accessibilityRole="button"
           accessibilityLabel="Usar hora atual"
           accessibilityHint="Preenche a hora sem guardar a tarefa"
@@ -124,7 +125,7 @@ export default function InlineTimePicker({ value, disabled = false, onChange }) 
               : require('../../assets/abelha.png')}
             style={[styles.nowIcon, isDark && styles.nowIconDark]}
           />
-        </TouchableOpacity>
+        </TouchableOpacity>}
       </View>
     </View>
   );

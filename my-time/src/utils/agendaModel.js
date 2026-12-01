@@ -55,7 +55,7 @@ export const formatAgendaIndicator = (window, nowValue = new Date()) => {
   if (!window || Number.isNaN(now.getTime())) return null;
   if (window.start.getTime() <= now.getTime() && window.end.getTime() > now.getTime()) {
     const minutes = Math.max(1, Math.ceil((window.end.getTime() - now.getTime()) / MINUTE_MS));
-    return { phase: 'current', label: `Faltam ${formatDistance(minutes)}`, minutes };
+    return { phase: 'current', label: `Restam ${formatDistance(minutes)}`, minutes };
   }
   if (window.start.getTime() <= now.getTime()) return null;
   const distanceMs = window.start.getTime() - now.getTime();

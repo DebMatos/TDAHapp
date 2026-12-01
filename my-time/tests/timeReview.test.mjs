@@ -13,7 +13,7 @@ vm.runInContext([
   read('domain/taskSessionModel.js'),
   read('domain/tomorrowPlan.js'),
   read('domain/timeReview.js'),
-  `globalThis.api = { buildDaySummary, buildWeekSummary, groupDayByCategory, buildEstimateLearning, describeLearning, describeLearningShort,
+  `globalThis.api = { buildDaySummary, buildWeekSummary, groupDayByCategory, buildEstimateLearning, describeLearningShort,
     describeHighlight, describeDone, sessionDayOf, reviewDayOf, weekStartOf, formatDayLabel, formatWeekLabel,
     formatWeekdayShort };`,
 ].join('\n'), context);
@@ -119,7 +119,7 @@ test('week: no comparison or highlight when it would feel bad', () => {
   assert.equal(api.describeDone(7), 'Fizeste 7 tarefas');
 });
 
-test('learning needs three completed samples and a real difference; phrased as advice', () => {
+test('learning needs three completed samples and a real difference', () => {
   const tasks = [];
   const sessions = [];
   for (const [index, date] of ['2026-11-20', '2026-11-24', '2026-11-28'].entries()) {
@@ -135,9 +135,7 @@ test('learning needs three completed samples and a real difference; phrased as a
 
   const learning = api.buildEstimateLearning({ tasks, sessions, untilDay: '2026-11-30', now });
   assert.deepEqual(plain(learning.map(item => [item.categoryId, item.samples, item.ratio])), [['study', 3, 2]]);
-  assert.equal(api.describeLearning(learning[0], 'Estudo'),
-    'Estudo costuma levar 2× o tempo que pões. Vale a pena dar-lhe mais espaço.');
-  assert.match(api.describeLearning({ ratio: 0.5, samples: 4 }, 'Casa'), /mais depressa do que pensas \(50% do tempo\)/);
+  assert.equal(api.describeLearningShort(learning[0]), 'Costuma demorar mais (2×)');
 });
 
 test('days and labels', () => {
