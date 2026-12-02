@@ -11,6 +11,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import TaskSyncStatus from './TaskSyncStatus';
 import { isSameDay } from '../utils/date';
+import { formatClock, periodCountdown } from '../domain/dayPeriods';
+import { useDayPeriods } from '../data/DayPeriodsContext';
+import { formatDuration } from '../utils/time';
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const STRIP_PADDING = 12;
 const DAY_WIDTH = (SCREEN_WIDTH - STRIP_PADDING * 2) / 7;
@@ -60,30 +63,15 @@ const MONTHS = [
   'Dezembro',
 ];
 
-const getCurrentPeriodIcon = (colors) => {
-  const hour = new Date().getHours();
-  if (hour >= 7 && hour < 9)
-    return { name: 'partly-sunny-outline', color: colors.timeOfDay[0] };
-  if (hour >= 9 && hour < 12)
-    return { name: 'sunny-outline', color: colors.timeOfDay[1] };
-  if (hour >= 12 && hour < 14)
-    return { name: 'restaurant-outline', color: colors.timeOfDay[2] };
-  if (hour >= 14 && hour < 18)
-    return { name: 'briefcase-outline', color: colors.timeOfDay[3] };
-  if (hour >= 18 && hour < 23)
-    return { name: 'moon-outline', color: colors.timeOfDay[4] };
-  return { name: 'bed-outline', color: colors.timeOfDay[5] };
-};
-
 export default function Header({
   onMenuPress,
   selectedDate,
   onSelectDate,
   goToNowRequest = 0,
-  completedTasks = 0,
-  totalTasks = 0,
+  onSummaryPress,
 }) {
   const { colors } = useTheme();
+  const { periods } = useDayPeriods();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const flatListRef = useRef(null);
   const now = getTimelineDate(new Date());
@@ -95,7 +83,19 @@ export default function Header({
 
   const monthName = MONTHS[visibleDate.getMonth()];
   const year = visibleDate.getFullYear();
-  const periodIcon = getCurrentPeriodIcon(colors);
+  // Atualiza o indicador do dia a cada minuto.
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setClock(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  const clockDay = getTimelineDate(clock);
+  const relation = isSameDay(safeSelectedDate, clockDay) ? 'today'
+    : safeSelectedDate < clockDay ? 'past' : 'future';
+  // Só hoje faz sentido contar o período; num dia passado fica o atalho para o resumo.
+  const countdown = relation === 'today'
+    ? periodCountdown(clock.getHours() * 60 + clock.getMinutes(), periods)
+    : null;
 
   const initialSelectedIndex = getIndexForDate(safeSelectedDate);
   const initialCenteredIndex = Math.max(0, initialSelectedIndex - 3);
@@ -141,12 +141,46 @@ export default function Header({
           {`${monthName}`}
         </Text>
 
-        <View style={[styles.tasksPill, styles.centerTasksContainer]}>
-          <Ionicons name="checkmark-done" size={16} color={colors.success} />
-          <Text
-            style={styles.tasksText}
-          >{`${completedTasks}/${totalTasks} completas`}</Text>
-        </View>
+        {/* Contagem do período atual; abre "O meu tempo" nesse dia. */}
+        {countdown && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={`${countdown.period.name}, até às ${formatClock(countdown.period.end)}. Restam ${formatDuration(countdown.remaining)}. Ver o meu tempo de hoje`}
+            disabled={!onSummaryPress}
+            onPress={onSummaryPress}
+            activeOpacity={0.7}
+            hitSlop={4}
+            style={[styles.periodPill, styles.centerTasksContainer]}
+          >
+            <Ionicons name={countdown.period.icon} size={16} color={colors.timeOfDay[countdown.period.index]} />
+            <View style={styles.periodCopy}>
+              <Text numberOfLines={1} style={styles.periodText}>
+                {countdown.period.name}
+                <Text style={styles.periodRemaining}>{` · restam ${formatDuration(countdown.remaining)}`}</Text>
+              </Text>
+              <View style={styles.periodTrack}>
+                <View style={[styles.periodFill, {
+                  width: `${countdown.fraction * 100}%`,
+                  backgroundColor: colors.timelineSegments[countdown.period.index],
+                }]} />
+              </View>
+            </View>
+          </TouchableOpacity>
+        )}
+        {relation === 'past' && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Ver o meu tempo deste dia"
+            disabled={!onSummaryPress}
+            onPress={onSummaryPress}
+            activeOpacity={0.7}
+            hitSlop={4}
+            style={[styles.periodPill, styles.centerTasksContainer]}
+          >
+            <Ionicons name="stats-chart-outline" size={16} color={colors.textSecondary} />
+            <Text style={styles.periodText}>Resumo</Text>
+          </TouchableOpacity>
+        )}
 
         <TaskSyncStatus />
       </View>
@@ -254,12 +288,36 @@ const createStyles = (colors) =>
       alignItems: 'center',
       gap: 5,
     },
-    tasksText: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: colors.success,
+    periodPill: {
+      minHeight: 36,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+    },
+    periodCopy: {
+      gap: 4,
+    },
+    periodTrack: {
+      height: 3,
+      borderRadius: 2,
+      overflow: 'hidden',
+      backgroundColor: colors.surfaceMuted,
+    },
+    periodFill: {
+      height: 3,
+    },
+    periodText: {
+      maxWidth: 170,
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.textSecondary,
       includeFontPadding: false,
-      textAlignVertical: 'center',
+    },
+    periodRemaining: {
+      fontWeight: '500',
+      color: colors.textMuted,
+      fontVariant: ['tabular-nums'],
     },
  
     nowButton: {
@@ -328,14 +386,6 @@ const createStyles = (colors) =>
       fontWeight: '700',
     },
 
-    tasksPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 11,
-      paddingVertical: 7,
-      borderRadius: 10,
-    },
     iconButton: {
       width: 40,
       height: 40,

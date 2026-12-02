@@ -40,9 +40,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import TaskDetailsModal from '../../components/modals/TaskDetailsModal';
 import TaskCardClean from '../../components/TaskCardClean';
 import Header from '../../components/Header';
+import { periodIndexAt, periodSpans } from '../../domain/dayPeriods';
+import { useDayPeriods } from '../../data/DayPeriodsContext';
 import TaskBanner from '../../components/TaskBanner';
 import ActiveTaskBar from '../../components/ActiveTaskBar';
 import * as taskExecution from '../../services/taskExecutionService';
+import { startTrackingWithPlan } from '../../services/plannedAtStart';
 import { syncTaskSessions } from '../../services/taskSessionSyncService';
 import CreateTaskModal from '../../components/modals/CreateTaskModal';
 import { useTheme } from '../../theme/ThemeContext';
@@ -59,6 +62,7 @@ import { getChronometerDurationMs } from '../../utils/trackingChronometer';
 import { getContextualTaskCountdowns } from '../../utils/taskCountdown';
 import { startMinuteClock } from '../../utils/minuteClock';
 import { dateFromKey } from '../../utils/agendaModel';
+import { subscribePlanRequests } from '../../services/taskReminders';
 import { getHomeScreenStyles } from './HomeScreen.styles';
 import { getFloatingButtonStyles } from '../../theme/styles/buttons.styles';
 import {
@@ -85,38 +89,15 @@ const CREATE_LONG_PRESS_MS = 300;
    CORES DA ESPINHA DORSAL
 ------------------------------------------------------- */
 
-const getRailColor = (hour, colors) => {
-  if (hour >= 7 && hour < 9) {
-    return colors.timeOfDay[0];
-  }
+// Cor do ponto de cada hora: a do período a que pertence.
+const getRailColor = (hour, colors, periods) => colors.timeOfDay[periodIndexAt(hour * 60, periods)];
 
-  if (hour >= 9 && hour < 12) {
-    return colors.timeOfDay[1];
-  }
-
-  if (hour >= 12 && hour < 14) {
-    return colors.timeOfDay[2];
-  }
-
-  if (hour >= 14 && hour < 18) {
-    return colors.timeOfDay[3];
-  }
-
-  if (hour >= 18 && hour < 23) {
-    return colors.timeOfDay[4];
-  }
-
-  return colors.timeOfDay[5];
-};
-
-const getVerticalSegments = (colors) => [
-  { start: 7, duration: 2, color: colors.timelineSegments[0] },
-  { start: 9, duration: 3, color: colors.timelineSegments[1] },
-  { start: 12, duration: 2, color: colors.timelineSegments[2] },
-  { start: 14, duration: 4, color: colors.timelineSegments[3] },
-  { start: 18, duration: 5, color: colors.timelineSegments[4] },
-  { start: 23, duration: 8, color: colors.timelineSegments[5] },
-];
+// Faixa colorida da timeline, a partir da mesma definição de períodos do cabeçalho.
+const getVerticalSegments = (colors, periods) => periodSpans(periods).map((span) => ({
+  start: span.start / 60,
+  duration: (span.to - span.from) / 60,
+  color: colors.timelineSegments[span.index],
+}));
 
 /* -------------------------------------------------------
    HELPERS
@@ -252,10 +233,15 @@ export default function TimelineScreen() {
         navigation.openDrawer();
 
   };
+  // Tocar no aviso "Planear amanhã" abre a proposta, mesmo com a app fechada.
+  useEffect(() => subscribePlanRequests(({ targetDay }) => {
+    navigation.navigate('PlanTomorrow', { targetDay, request: Date.now() });
+  }), [navigation]);
   const { colors, isDark } = useTheme();
   const styles = getHomeScreenStyles(isDark);
   const buttonStyles = getFloatingButtonStyles(isDark);
-  const verticalSegments = useMemo(() => getVerticalSegments(colors), [colors]);
+  const { periods: dayPeriods } = useDayPeriods();
+  const verticalSegments = useMemo(() => getVerticalSegments(colors, dayPeriods), [colors, dayPeriods]);
   const [taskError, setTaskError] = useState(null);
   const [copiedTask, setCopiedTask] = useState(getCopiedTask);
   const banner = taskError;
@@ -415,7 +401,7 @@ export default function TimelineScreen() {
       if (action === 'pause') {
         await taskExecution.pauseTask(taskId);
       } else {
-        await taskExecution.startTask(taskId);
+        await startTrackingWithPlan(taskId, taskExecution.startTask);
       }
       await refreshTracking(taskId);
       // O registo local já está confirmado; falhas de rede não bloqueiam o controlo.
@@ -954,14 +940,6 @@ export default function TimelineScreen() {
   const isDense = ppm < 0.7;
 
   /* -------------------------------------------------------
-     CONTADOR
-  ------------------------------------------------------- */
-
-  const totalCompletedTasks = visibleTasks.filter(
-    (task) => task.status === 'completed',
-  ).length;
-
-  /* -------------------------------------------------------
    NOW BUTTON
 ------------------------------------------------------- */
   const handleGoToNow = () => {
@@ -1087,8 +1065,9 @@ export default function TimelineScreen() {
         selectedDate={selectedTimelineDate}
         onSelectDate={setSelectedTimelineDate}
         goToNowRequest={goToNowRequest}
-        completedTasks={totalCompletedTasks}
-        totalTasks={visibleTasks.length}
+        onSummaryPress={() => navigation.navigate('TimeReview', {
+          day: selectedTimelineDateKey, request: Date.now(),
+        })}
       />
 
       <TaskBanner
@@ -1202,7 +1181,7 @@ export default function TimelineScreen() {
                         styles.hourDot,
                         {
                           backgroundColor:
-                            i === 48 ? colors.timeOfDay[5] : getRailColor(displayHour, colors),
+                            i === 48 ? colors.timeOfDay[5] : getRailColor(displayHour, colors, dayPeriods),
                         },
                       ]}
                     />

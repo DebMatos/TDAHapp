@@ -44,8 +44,8 @@ function setup({ withPendingOperations = true, diagnosticsEnabled, loadRemote = 
   const status = new Function('console', `${stripImports(read('data/taskSyncStatus.js'))}; return { subscribeTaskSyncStatus, updateTaskSyncStatus, getTaskSyncMessage };`)({ warn() {} });
   let observed;
   status.subscribeTaskSyncStatus(value => { observed = value; });
-  const names = ['normalizeTask', 'normalizeTasks', 'updateTaskModel', 'toggleTaskCompletion', 'discardUnownedTaskState', 'loadState', 'persistState', 'loadRemoteTasks', 'supabase', 'getSessionIdentity', 'syncOperation', 'classifyTaskSyncError', 'updateTaskSyncStatus', 'console'];
-  const values = [model.normalizeTask, model.normalizeTasks, model.updateTask, model.toggleTaskCompletion,
+  const names = ['normalizeTask', 'normalizeTasks', 'updateTaskModel', 'toggleTaskCompletion', 'recordPlannedAtStartModel', 'discardUnownedTaskState', 'loadState', 'persistState', 'loadRemoteTasks', 'supabase', 'getSessionIdentity', 'syncOperation', 'classifyTaskSyncError', 'updateTaskSyncStatus', 'console'];
+  const values = [model.normalizeTask, model.normalizeTasks, model.updateTask, model.toggleTaskCompletion, model.recordPlannedAtStart,
     async () => {}, async () => structuredClone(state), async (_userId, next) => { if (failStorage) throw Error('disk'); state = structuredClone(next); return state; },
     (...args) => { remoteLoads += 1; return loadRemote(...args); }, {},
     () => ({ userId: 'u', revision: 0 }),
@@ -480,8 +480,8 @@ function setupPull() {
   const getSessionIdentity = new Function('supabase', `${tracker.replace(/export const /g, 'const ')};return getSessionIdentity;`)({ auth });
   const emit = (event, userId) => authListener(event, userId ? { user: { id: userId } } : null);
   emit('INITIAL_SESSION', 'u');
-  const names = ['normalizeTask', 'normalizeTasks', 'updateTaskModel', 'toggleTaskCompletion', 'discardUnownedTaskState', 'loadState', 'persistState', 'loadRemoteTasks', 'supabase', 'getSessionIdentity', 'syncOperation', 'classifyTaskSyncError', 'updateTaskSyncStatus', 'console'];
-  const values = [model.normalizeTask, model.normalizeTasks, model.updateTask, model.toggleTaskCompletion,
+  const names = ['normalizeTask', 'normalizeTasks', 'updateTaskModel', 'toggleTaskCompletion', 'recordPlannedAtStartModel', 'discardUnownedTaskState', 'loadState', 'persistState', 'loadRemoteTasks', 'supabase', 'getSessionIdentity', 'syncOperation', 'classifyTaskSyncError', 'updateTaskSyncStatus', 'console'];
+  const values = [model.normalizeTask, model.normalizeTasks, model.updateTask, model.toggleTaskCompletion, model.recordPlannedAtStart,
     async () => {}, async () => structuredClone(state), async (_userId, next) => (state = structuredClone(next)),
     async () => {
       if (!readWaiting) {

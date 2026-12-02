@@ -15,8 +15,12 @@ import NotificationSettingsScreen from './src/screens/NotificationSettingsScreen
 import TaskSessionHistoryScreen from './src/screens/TaskSessionHistoryScreen';
 import CategoryManagementScreen from './src/screens/CategoryManagementScreen';
 import AgendaScreen from './src/screens/AgendaScreen';
+import PlanTomorrowScreen from './src/screens/PlanTomorrowScreen';
+import TimeReviewScreen from './src/screens/TimeReviewScreen';
+import DayPeriodsScreen from './src/screens/DayPeriodsScreen';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { CategoryProvider } from './src/data/CategoryContext';
+import { DayPeriodsProvider } from './src/data/DayPeriodsContext';
 import { setCategoryRepositoryUser, setCategorySyncState, syncCategories } from './src/data/categoryRepository';
 import {
   resumeTaskSync,
@@ -250,7 +254,7 @@ function AppContent() {
               },
             }}
           >
-            <CategoryProvider><Drawer.Navigator
+            <CategoryProvider><DayPeriodsProvider><Drawer.Navigator
               drawerContent={(props) => <DrawerNavContent {...props} />}
               screenOptions={{
                 headerShown: false,
@@ -264,11 +268,14 @@ function AppContent() {
             >
               <Drawer.Screen name="Home" component={HomeScreen} />
               <Drawer.Screen name="Agenda" component={AgendaScreen} />
+              <Drawer.Screen name="PlanTomorrow" component={PlanTomorrowScreen} />
+              <Drawer.Screen name="TimeReview" component={TimeReviewScreen} />
               <Drawer.Screen name="SyncStatus" component={SyncStatusScreen} />
               <Drawer.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
               <Drawer.Screen name="TaskSessionHistory" component={TaskSessionHistoryScreen} />
               <Drawer.Screen name="Categories" component={CategoryManagementScreen} />
-            </Drawer.Navigator></CategoryProvider>
+              <Drawer.Screen name="DayPeriods" component={DayPeriodsScreen} />
+            </Drawer.Navigator></DayPeriodsProvider></CategoryProvider>
           </NavigationContainer>
         ) : (
           <AuthScreen

@@ -35,7 +35,7 @@ test('filtra estados terminados e intervalos passados, preservando tarefas em cu
   ], new Date(2026, 10, 29, 11, 0));
 
   assert.deepEqual(sections.flatMap(section => section.data.map(item => item.task.id)), ['current', 'future']);
-  assert.equal(sections[0].data[0].indicator.label, 'Faltam 45 min');
+  assert.equal(sections[0].data[0].indicator.label, 'Restam 45 min');
   assert.equal(sections[0].data[0].indicator.emphasis, 'current');
   assert.equal(sections[0].data[1].indicator.label, 'Daqui a 1h');
   assert.equal(sections[0].data[1].indicator.emphasis, 'next');
@@ -75,7 +75,7 @@ test('calcula indicadores em minutos, horas e dias', () => {
   assert.equal(agenda.formatAgendaIndicator(window('2026-11-29', '10:15'), now).label, 'Daqui a 15 min');
   assert.equal(agenda.formatAgendaIndicator(window('2026-11-29', '11:20'), now).label, 'Daqui a 1h 20m');
   assert.equal(agenda.formatAgendaIndicator(window('2026-12-01', '10:00'), now).label, 'Daqui a 2 dias');
-  assert.equal(agenda.formatAgendaIndicator(window('2026-11-29', '09:50', 35), now).label, 'Faltam 25 min');
+  assert.equal(agenda.formatAgendaIndicator(window('2026-11-29', '09:50', 35), now).label, 'Restam 25 min');
 });
 
 test('gera cabeçalhos portugueses estáveis para datas futuras', () => {

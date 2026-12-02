@@ -72,6 +72,26 @@ export function DrawerNavContent(props) {
           <Ionicons name="calendar-outline" size={22} color={colors.text} />
           <Text style={[styles.primaryText, { color: colors.text }]}>Agenda</Text>
         </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => props.navigation.navigate('PlanTomorrow', { request: Date.now() })}
+          accessibilityRole="button"
+          accessibilityLabel="Planear amanhã"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="moon-outline" size={22} color={colors.text} />
+          <Text style={[styles.primaryText, { color: colors.text }]}>Planear amanhã</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => props.navigation.navigate('TimeReview')}
+          accessibilityRole="button"
+          accessibilityLabel="O meu tempo"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="stats-chart-outline" size={22} color={colors.text} />
+          <Text style={[styles.primaryText, { color: colors.text }]}>O meu tempo</Text>
+        </TouchableOpacity>
 
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.textMuted }]}>DEFINIÇÕES</Text>
         <TouchableOpacity
@@ -83,6 +103,16 @@ export function DrawerNavContent(props) {
         >
           <Ionicons name="pricetags-outline" size={20} color={colors.textMuted} />
           <Text style={[styles.navItemText, { color: colors.text }]}>Categorias</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navItem}
+          onPress={() => props.navigation.navigate('DayPeriods')}
+          accessibilityRole="button"
+          accessibilityLabel="Períodos do dia"
+          activeOpacity={0.7}
+        >
+          <Ionicons name="partly-sunny-outline" size={20} color={colors.textMuted} />
+          <Text style={[styles.navItemText, { color: colors.text }]}>Períodos do dia</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.navItem}
