@@ -45,6 +45,7 @@ import { useDayPeriods } from '../../data/DayPeriodsContext';
 import TaskBanner from '../../components/TaskBanner';
 import ActiveTaskBar from '../../components/ActiveTaskBar';
 import * as taskExecution from '../../services/taskExecutionService';
+import { startTrackingWithPlan } from '../../services/plannedAtStart';
 import { syncTaskSessions } from '../../services/taskSessionSyncService';
 import CreateTaskModal from '../../components/modals/CreateTaskModal';
 import { useTheme } from '../../theme/ThemeContext';
@@ -400,7 +401,7 @@ export default function TimelineScreen() {
       if (action === 'pause') {
         await taskExecution.pauseTask(taskId);
       } else {
-        await taskExecution.startTask(taskId);
+        await startTrackingWithPlan(taskId, taskExecution.startTask);
       }
       await refreshTracking(taskId);
       // O registo local já está confirmado; falhas de rede não bloqueiam o controlo.

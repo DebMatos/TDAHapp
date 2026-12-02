@@ -148,6 +148,28 @@ const normalizeSubtasks = (subtasks) => {
     }));
 };
 
+// Plano no início do tracking (dia, hora e duração quando começou a primeira
+// sessão). Antes disso a tarefa muda à vontade; depois fica fixo. Tarefas que
+// já tinham sessões antes deste campo ficam sem ele (null), sem o inventar.
+const normalizePlannedAtStart = (value) => {
+  if (!value || typeof value !== 'object') return null;
+  const date = normalizeDate(value.date);
+  const startTime = normalizeTime(value.startTime);
+  const durationMinutes = normalizeDuration(value.durationMinutes);
+  return date && startTime && durationMinutes ? { date, startTime, durationMinutes } : null;
+};
+
+const planOf = (task) => normalizePlannedAtStart({
+  date: task.date,
+  startTime: task.startTime,
+  durationMinutes: task.durationMinutes ?? 30,
+});
+
+// Fixa o plano atual quando começa a primeira sessão; se já existe, não muda.
+export const recordPlannedAtStart = (task) => (
+  task.plannedAtStart || !planOf(task) ? task : { ...task, plannedAtStart: planOf(task) }
+);
+
 /* -------------------------------------------------------
    TASK CANÓNICA
 ------------------------------------------------------- */
@@ -182,6 +204,7 @@ export const normalizeTask = (
     durationMinutes: normalizeDuration(
       task.durationMinutes
     ),
+    plannedAtStart: normalizePlannedAtStart(task.plannedAtStart),
 
     dueDate: normalizeDate(task.dueDate),
     dueTime: normalizeTime(task.dueTime),
@@ -242,8 +265,8 @@ export const normalizeTasks = (
 export const createTask = (
   values = {},
   options = {}
-) =>
-  normalizeTask(
+) => {
+  const task = normalizeTask(
     {
       ...values,
       status: values.status ?? 'pending',
@@ -254,6 +277,9 @@ export const createTask = (
     },
     options
   );
+  // Uma tarefa nova (também colada ou copiada) ainda não foi iniciada.
+  return task && { ...task, plannedAtStart: null };
+};
 
 export const updateTask = (
   task,
@@ -270,11 +296,13 @@ export const updateTask = (
   });
 
   const status = changes.status ?? previous.status;
+  const next = { ...previous, ...changes };
 
   return normalizeTask(
     {
-      ...previous,
-      ...changes,
+      ...next,
+      // Só recordPlannedAtStart o define; edições normais nunca o mudam.
+      plannedAtStart: previous.plannedAtStart,
 
       id: previous.id,
       createdAt: previous.createdAt,

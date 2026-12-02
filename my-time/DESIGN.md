@@ -516,3 +516,22 @@ an end before the start is announced as the next day, and the footer holds a qui
 footer for an inline “Apagar esta sessão?” confirmation with Cancelar and a danger
 Apagar; tapping the row again closes without saving. Loading, empty and safe
 local-read failure states stay neutral in light and dark themes.
+
+Experimental: above the session list, a compact horizontal mini timeline shows the same
+records on a shared scale — no new metrics, percentages or colors that judge the
+difference. “Previsto” is the plan at the start of tracking as a 2 px dashed outline in the
+category color over the faint category surface; “Registado” draws each session as its own block in one flat color, the
+category color, with 6 px corners and no surface tint or accent bar. Gaps between sessions stay empty and are never labelled. The scale fits
+the plan and the sessions, rounded to the hour with at least 2 h, with discreet hour
+marks (every 1, 2 or 3 h) and `border` hairlines; there is one strip per day when the
+plan and the sessions fall on different days. A running session ends at now with the
+`now` dot and is not selectable; tapping a closed block opens that session in the list
+(selected block outlined in `text`). It updates with every edit or delete and is absent
+without sessions. “Previsto” is `plannedAtStart` on the task ({date, startTime,
+durationMinutes}): the plan the task had when its first session started, so moving
+or resizing it before tracking never counts. It is recorded once, right after that first
+start (from the details action or the start notification), and later edits never change
+it. Tasks whose tracking began before this field have none, so the “Previsto” row reads
+“Sem registo do plano original” in faint italics instead of inventing one. It syncs
+through the `planned_at_start` jsonb column (`supabase/tasks_planned_at_start.sql`);
+until that column exists, sync omits it and the plan stays on the device.

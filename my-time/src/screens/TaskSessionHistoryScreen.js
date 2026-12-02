@@ -5,6 +5,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeContext';
 import InlineTimePicker from '../components/InlineTimePicker';
+import SessionTimeline from '../components/SessionTimeline';
+import { useCategories } from '../data/CategoryContext';
+import { buildSessionTimeline } from '../domain/sessionTimeline';
+import { loadTasksSnapshot } from '../data/taskRepository';
 import { deleteSession, getTaskSessions, updateSessionTimes } from '../services/taskExecutionService';
 import { syncTaskSessions } from '../services/taskSessionSyncService';
 import { getFloatingButtonStyles } from '../theme/styles/buttons.styles';
@@ -31,6 +35,12 @@ const relativeGroupLabel = (group, nowIso) => {
   if (group.key === dateKey(today)) return 'Hoje';
   if (group.key === dateKey(yesterday)) return 'Ontem';
   return group.label;
+};
+
+// Dia do plano original sem sessões nesse dia (ex.: planeada segunda, feita quarta).
+const planDayLabel = (key) => {
+  const [year, month, day] = key.split('-').map(Number);
+  return new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long' }).format(new Date(year, month - 1, day));
 };
 
 export default function TaskSessionHistoryScreen({ navigation, route }) {
@@ -112,6 +122,29 @@ export default function TaskSessionHistoryScreen({ navigation, route }) {
     () => buildTaskSessionHistory(sessions, task?.id, now),
     [sessions, task?.id, now],
   );
+  // Mini timeline (experimental): plano original + sessões, a partir dos mesmos registos.
+  const { resolveCategory } = useCategories();
+  const category = resolveCategory(task?.categoryId ?? 'inbox');
+  // O "Previsto" vem da tarefa guardada (pode ter sido registado depois de abrir os detalhes).
+  const [plannedAtStart, setPlannedAtStart] = useState(task?.plannedAtStart ?? null);
+  useEffect(() => {
+    let active = true;
+    loadTasksSnapshot()
+      .then(({ tasks }) => {
+        const stored = tasks.find((item) => item.id === task?.id);
+        if (active && stored) setPlannedAtStart(stored.plannedAtStart ?? null);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [task?.id, sessions]);
+  const strips = useMemo(
+    () => buildSessionTimeline({ sessions, plan: plannedAtStart, now }),
+    [sessions, plannedAtStart, now],
+  );
+  const selectFromTimeline = (sessionId) => {
+    const session = sessions.find((item) => item.id === sessionId);
+    if (session && editing?.id !== sessionId) toggleEditor(session);
+  };
   const estimatedMinutes = Number(task?.durationMinutes) || 0;
   const comparison = task?.status === 'completed' && estimatedMinutes > 0
     ? getTrackingComparisonLabel(history.totalMinutes, estimatedMinutes)
@@ -290,12 +323,25 @@ export default function TaskSessionHistoryScreen({ navigation, route }) {
         ) : history.groups.length === 0 ? (
           <Text style={[styles.stateText, styles.stateGap]}>Ainda não há sessões registadas para esta tarefa.</Text>
         ) : (
-          history.groups.map((group) => (
+          <>
+          {strips.length > 0 && (
+            <SessionTimeline
+              strips={strips}
+              category={category}
+              selectedId={editing?.id ?? null}
+              hasPlan={Boolean(plannedAtStart)}
+              onSelect={selectFromTimeline}
+              dayLabel={(key) => relativeGroupLabel(
+                history.groups.find((group) => group.key === key) ?? { key, label: planDayLabel(key) }, now)}
+            />
+          )}
+          {history.groups.map((group) => (
             <View key={group.key} style={styles.group}>
               <Text accessibilityRole="header" style={styles.dateTitle}>{relativeGroupLabel(group, now)}</Text>
               {group.sessions.map(renderSession)}
             </View>
-          ))
+          ))}
+          </>
         )}
       </ScrollView>
     </View>

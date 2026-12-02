@@ -28,7 +28,15 @@ const fromDatabase = (row) => ({
   updatedAt: row.updated_at,
   completedAt: row.completed_at,
   abandonedAt: row.abandoned_at,
+  plannedAtStart: row.planned_at_start ?? null,
 });
+
+// Enquanto a coluna planned_at_start não existir no Supabase (ver
+// supabase/tasks_planned_at_start.sql), envia-se sem ela: o "Previsto" fica só
+// neste dispositivo e a sincronização continua a funcionar.
+let plannedAtStartColumn = true;
+const isMissingPlannedAtStartColumn = (error) =>
+  error?.code === 'PGRST204' && String(error?.message ?? '').includes('planned_at_start');
 
 const toDatabase = (task, userId) => ({
   id: task.id,
@@ -52,7 +60,17 @@ const toDatabase = (task, userId) => ({
   updated_at: task.updatedAt,
   completed_at: task.completedAt,
   abandoned_at: task.abandonedAt,
+  ...(plannedAtStartColumn && task.plannedAtStart ? { planned_at_start: task.plannedAtStart } : {}),
 });
+
+// Repete o pedido uma vez sem planned_at_start se o servidor ainda não tiver a coluna.
+const withPlannedAtStartFallback = async (send) => {
+  const result = await send();
+  if (!plannedAtStartColumn || !isMissingPlannedAtStartColumn(result.error)) return result;
+  plannedAtStartColumn = false;
+  console.warn('[Sync] Coluna planned_at_start em falta; o previsto fica só neste dispositivo.');
+  return send();
+};
 
 /* -------------------------------------------------------
    READ
@@ -90,7 +108,7 @@ export const createTask = async (
   const canonicalTask =
     normalizeTask(task);
   const { error, status } =
-    await runSyncRequest(userId, signal, () => syncDataClient
+    await withPlannedAtStartFallback(() => runSyncRequest(userId, signal, () => syncDataClient
       .from('tasks')
       .upsert(
         toDatabase(
@@ -101,7 +119,7 @@ export const createTask = async (
           onConflict: 'id',
           ignoreDuplicates: true,
         },
-      ));
+      )));
 
   reportHttp?.(status);
   if (error) {
@@ -124,26 +142,27 @@ export const updateTask = async (
   const canonicalTask =
     normalizeTask(task);
 
-  const row = toDatabase(
-    canonicalTask,
-    userId,
-  );
-
-  const {
-    id,
-    user_id,
-    created_at,
-    ...changes
-  } = row;
+  const changesFor = () => {
+    const {
+      id,
+      user_id,
+      created_at,
+      ...changes
+    } = toDatabase(
+      canonicalTask,
+      userId,
+    );
+    return changes;
+  };
 
   const { data, error, status } =
-    await runSyncRequest(userId, signal, () => syncDataClient
+    await withPlannedAtStartFallback(() => runSyncRequest(userId, signal, () => syncDataClient
       .from('tasks')
-      .update(changes)
-      .eq('id', id)
+      .update(changesFor())
+      .eq('id', canonicalTask.id)
       .eq('user_id', userId)
       .select('*')
-      .single());
+      .single()));
 
   reportHttp?.(status);
   if (error) {

@@ -15,6 +15,7 @@ import {
   buildTomorrowProposal, proposalSize, shiftDateKey, timelineTodayKey,
 } from '../domain/tomorrowPlan';
 import { syncTaskSessions } from './taskSessionSyncService';
+import { startTrackingWithPlan } from './plannedAtStart';
 import { formatTimeFromMinutes } from '../utils/time';
 import { dateInputToStorageDate, formatDateForInput, postponeSchedule } from '../utils/taskDateInput';
 import {
@@ -310,7 +311,7 @@ async function startFromReminder(data, request) {
   const active = await getActiveSession();
   if (active?.taskId !== task.id) {
     if (active) await finishTask(active.taskId);
-    await startTask(task.id);
+    await startTrackingWithPlan(task.id, startTask);
   }
   diagnostic('sessão iniciada', {
     taskId: task.id, notificationId: request.identifier, previous: active?.taskId ?? null,

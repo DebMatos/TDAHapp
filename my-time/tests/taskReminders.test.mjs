@@ -66,6 +66,7 @@ test('holds one reminder per task, reconciles settings and applies one offline a
     setTaskRepositoryUser() {}, subscribeTasks() {},
     setTaskSessionRepositoryUser() {}, syncTaskSessions: async () => {},
     getActiveSession: async () => null, startTask: async () => {}, finishTask: async () => {},
+    startTrackingWithPlan: (id, start) => start(id),
     getTaskSessions: async () => [], subscribeSessions() {}, getTaskDurationMs: () => 0,
     loadTasksSnapshot: async () => ({ tasks: task ? [task] : [] }),
     updateTaskFromReminder: async (user, id, build) => {
@@ -246,6 +247,7 @@ test('"Começar" on the start notification opens a session in the background', a
     finishTask: async id => { calls.push(['finish', id]); active = null; },
     startTask: async id => { calls.push(['start', id]); active = { taskId: id }; },
     loadTasksSnapshot: async () => ({ tasks: [task] }),
+    startTrackingWithPlan: (id, start) => start(id),
     updateTaskFromReminder: async () => assert.fail('start must not move the task'),
     formatTimeFromMinutes: () => '',
   };
@@ -313,6 +315,7 @@ test('"Já acabaste?" follows the running session and its three actions', async 
     getTaskDurationMs: previous => previous.length ? 10 * 60_000 : 0,
     finishTask: async id => { calls.push(['finish', id]); active = null; },
     startTask: async () => assert.fail('unexpected start'),
+    startTrackingWithPlan: (id, start) => start(id),
     loadTasksSnapshot: async () => ({ tasks: [task] }),
     updateTaskFromReminder: async (user, id, build) => {
       const changes = build(task);
@@ -387,7 +390,7 @@ test('evening plan notification counts suggestions and opens the plan screen', a
       setTaskRepositoryUser() {}, subscribeTasks() {}, setTaskSessionRepositoryUser() {},
       subscribeSessions() {}, syncTaskSessions: async () => {},
       getActiveSession: async () => null, getTaskSessions: async () => [], getTaskDurationMs: () => 0,
-      finishTask: async () => {}, startTask: async () => {},
+      finishTask: async () => {}, startTask: async () => {}, startTrackingWithPlan: (id, start) => start(id),
       loadTasksSnapshot: async () => ({ tasks }),
       updateTaskFromReminder: async () => false, formatTimeFromMinutes: () => '',
     };

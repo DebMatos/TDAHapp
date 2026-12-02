@@ -4,6 +4,7 @@ import {
   normalizeTasks,
   updateTask as updateTaskModel,
   toggleTaskCompletion,
+  recordPlannedAtStart as recordPlannedAtStartModel,
 } from '../domain/taskModel';
 
 import {
@@ -359,6 +360,15 @@ export const updateTask = async (taskId, changes) => {
     taskId,
     task => updateTaskModel(task, changes),
   );
+  return savedState.tasks.find(task => task.id === taskId);
+};
+
+// Guarda o plano atual como "Previsto" ao começar a primeira sessão (uma vez só).
+export const recordPlannedAtStart = async (taskId) => {
+  const savedState = await commitTaskUpdate(taskId, (task) => {
+    const recorded = recordPlannedAtStartModel(task);
+    return recorded === task ? task : { ...recorded, updatedAt: new Date().toISOString() };
+  });
   return savedState.tasks.find(task => task.id === taskId);
 };
 
