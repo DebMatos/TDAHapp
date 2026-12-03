@@ -47,12 +47,12 @@ The native splash follows the device theme before JavaScript starts: light mode
 uses the warm-stone canvas with the bee, while dark mode uses the dark canvas
 with the firefly. Both variants retain the same centered scale and geometry.
 
-The active tracking panel shows the title in bold and, below it, a timestamp-derived
-`MM:SS` chronometer followed by “• previsto 1h 30m” (or “45 min”, “2h”), keeping total
-minutes beyond one hour. It recalculates from stored session boundaries and
-the current instant on every tick; pausing therefore freezes at the persisted end
-timestamp and resuming adds the new live interval. Historical totals and planned
-durations retain their minute-only presentation and rounded calculation.
+The tracking panel recalculates from session boundaries and the current instant.
+Pausing freezes at the stored end timestamp and resuming adds a new interval.
+The counter displays seconds and switches to an hours-and-minutes label at one
+hour. Details, history and Stop use the same sum of active intervals. Stop
+persists the measured time before presenting the task options in a compact
+sheet. Changing the planned duration requires an explicit selection.
 
 ## Typography
 
@@ -495,27 +495,22 @@ the quick actions row: “Iniciar” without sessions, “Continuar” with hist
 neutral natural-language comparison below the recorded total. The section never
 repeats planned duration and uses no status color, card background or outline.
 
-The session-history screen (“Sessões”) uses the surface canvas with the shared
-centered 18 px header. The task title sits small and secondary; the recorded total is
-the one large number, followed on the same line by “registado • previsto …” in muted
-text, and completed tasks add the neutral comparison below. Sessions are grouped by
-local civil date, labelled “Hoje”, “Ontem” or the date in a muted caption, and each
-renders as a borderless 44 px row: start → end on the left, duration right-aligned,
-tabular figures, no bullets, cards, per-row dividers or repeated footer total.
-Session start and end timestamps
-are rounded independently to the nearest minute in the shared session model; the
-individual duration is their difference and the task total is the direct sum of
-those durations. The same rounded endpoints drive the visible times, TaskDetails,
-the active tracker, and history totals while persisted timestamps remain unchanged.
-Open sessions use the current instant as their end and show “→ ● agora” with the
-`now` dot; they cannot be edited and show no edit affordance. Tapping a closed session
-expands it in place without a background tint or color change (its times turn bold): a
-segmented Início | Fim bar picks which endpoint the single inline time picker edits,
-an end before the start is announced as the next day, and the footer holds a quiet
-“Apagar” text action on the left and the ↑ save button on the right. Apagar swaps the
-footer for an inline “Apagar esta sessão?” confirmation with Cancelar and a danger
-Apagar; tapping the row again closes without saving. Loading, empty and safe
-local-read failure states stay neutral in light and dark themes.
+The session-history screen (“Histórico de sessões”) uses the background canvas with a
+centered 18 px header and a back button. The task title is the large 24 px line, followed
+by “Previsto: …”, “Tempo registado: …” and, for completed tasks, the neutral comparison,
+then a hairline divider. Sessions are grouped by local civil date and each renders as a
+row: start → end on the left (with seconds, and the end date when it falls on another
+day), duration right-aligned in tabular figures. Durations are the exact difference
+between the stored timestamps, without rounding per session; the total is their direct
+sum. Open sessions show “Em curso”, update every second and have no edit affordances.
+Closed sessions show a pencil and a trash icon. The pencil opens an inline editor with
+Início and Fim as “AAAA-MM-DD HH:MM:SS” fields, Cancelar and “Guardar correção”;
+corrections may not end in the future or overlap another session of the same task. The
+trash icon asks “Apagar este registo de tempo?” inline with Cancelar and “Apagar
+registo”. Deletions are removed locally at once and queued (`pendingDeletes`) for remote
+deletion; sessions soft-deleted by the earlier `deleted_at` scheme are migrated into
+that queue and skipped when loading remote rows. Loading, empty and local-read failure
+states stay neutral in light and dark themes.
 
 Experimental: above the session list, a compact horizontal mini timeline shows the same
 records on a shared scale — no new metrics, percentages or colors that judge the

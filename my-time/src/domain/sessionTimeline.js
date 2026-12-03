@@ -2,8 +2,6 @@
 // (plano original da tarefa e sessões registadas) numa escala horizontal.
 // Não calcula métricas nem avalia a diferença entre previsto e registado.
 
-import { roundTimestampToMinuteMs } from './taskSessionModel';
-
 const HOUR_MS = 60 * 60 * 1000;
 const MIN_SPAN_MS = 2 * HOUR_MS;
 
@@ -41,11 +39,10 @@ const hourTicks = (from, to) => {
 export const buildSessionTimeline = ({ sessions, plan: plannedAtStart, now = Date.now() }) => {
   const nowMs = typeof now === 'number' ? now : Date.parse(now);
   const items = sessions
-    .filter((session) => !session.deletedAt)
     .map((session) => {
       const running = session.endedAt === null;
-      const start = roundTimestampToMinuteMs(session.startedAt);
-      const end = running ? Math.max(start, nowMs) : roundTimestampToMinuteMs(session.endedAt);
+      const start = Date.parse(session.startedAt);
+      const end = running ? Math.max(start, nowMs) : Date.parse(session.endedAt);
       return { id: session.id, start, end, running };
     })
     .sort((a, b) => a.start - b.start);

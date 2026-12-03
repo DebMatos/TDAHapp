@@ -4,11 +4,13 @@ import {
   claimSessionOwner,
   loadSessionSyncState,
   confirmSyncedSession,
+  confirmDeletedSession,
   mergeRemoteSessions,
 } from '../repositories/localTaskSessionRepository';
 import {
   loadRemoteSessions,
   upsertRemoteSession,
+  deleteRemoteSession,
 } from '../repositories/supabaseTaskSessionRepository';
 
 let inFlight = null;
@@ -39,19 +41,22 @@ const syncOnce = async (identity, signal) => {
   await mergeRemoteSessions(remote, userId);
 
   assertIdentity();
-  const { sessions, pendingIds } = await loadSessionSyncState(userId);
+  const { sessions, pendingIds, pendingDeletes } = await loadSessionSyncState(userId);
   const pending = new Set(pendingIds);
-  let sent = 0;
   for (const item of sessions) {
     if (!pending.has(item.id)) continue;
     assertIdentity();
     await upsertRemoteSession(userId, item, signal);
     assertIdentity();
     await confirmSyncedSession(item, userId);
-    sent += 1;
   }
 
-  return sent;
+  for (const id of pendingDeletes) {
+    assertIdentity();
+    await deleteRemoteSession(userId, id, signal);
+    assertIdentity();
+    await confirmDeletedSession(id, userId);
+  }
 };
 
 const clearRetry = () => {

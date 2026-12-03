@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../src/domain/taskSessionModel.js', import.meta.url), 'utf8');
-const names = ['normalizeTaskSession', 'createTaskSession', 'stopTaskSession', 'roundTimestampToMinuteMs', 'getSessionDurationMs', 'getTaskDurationMs'];
+const names = ['normalizeTaskSession', 'createTaskSession', 'stopTaskSession', 'getSessionDurationMs', 'getTaskDurationMs'];
 const transformed = source.replaceAll('export const ', 'const ') + '\n' + names.map(name => `globalThis.${name} = ${name};`).join('\n');
 const context = vm.createContext({ Date, TypeError, RangeError, Error });
 vm.runInContext(transformed, context);
@@ -41,32 +41,32 @@ test('sessões ativas não produzem duração negativa', () => {
   assert.equal(getSessionDurationMs(session, '2026-11-15T14:10:00Z'), 0);
 });
 
-test('preserva segundos e milissegundos ao calcular a duração', () => {
+test('calcula a duração a partir dos timestamps exatos', () => {
   const session = {
     id: 'rounded',
     taskId: 't1',
     startedAt: '2026-11-19T21:54:20Z',
     endedAt: '2026-11-19T22:03:40Z',
   };
-  assert.equal(getSessionDurationMs(session), 9 * 60 * 1000 + 20 * 1000);
+  assert.equal(getSessionDurationMs(session), 560_000);
 });
 
-test('sessões inferiores a um minuto mantêm a duração real', () => {
+test('preserva sessões inferiores a um minuto', () => {
   const session = {
     id: 'short',
     taskId: 't1',
     startedAt: '2026-11-19T10:00:10Z',
     endedAt: '2026-11-19T10:00:20Z',
   };
-  assert.equal(getSessionDurationMs(session), 10 * 1000);
+  assert.equal(getSessionDurationMs(session), 10_000);
 });
 
-test('soma várias sessões sem acumular erros de arredondamento', () => {
+test('soma sessões curtas sem arredondamento por intervalo', () => {
   const sessions = [
     { id: 'a', taskId: 't1', startedAt: '2026-11-19T10:00:20Z', endedAt: '2026-11-19T10:00:40Z' },
     { id: 'b', taskId: 't1', startedAt: '2026-11-19T11:00:20Z', endedAt: '2026-11-19T11:00:40Z' },
   ];
-  assert.equal(getTaskDurationMs(sessions, 't1'), 40 * 1000);
+  assert.equal(getTaskDurationMs(sessions, 't1'), 40_000);
 });
 
 test('calcula corretamente uma sessão que atravessa a meia-noite', () => {
@@ -76,5 +76,5 @@ test('calcula corretamente uma sessão que atravessa a meia-noite', () => {
     startedAt: '2026-11-19T23:59:20Z',
     endedAt: '2026-11-20T00:00:40Z',
   };
-  assert.equal(getSessionDurationMs(session), 80 * 1000);
+  assert.equal(getSessionDurationMs(session), 80_000);
 });
