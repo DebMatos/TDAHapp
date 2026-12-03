@@ -7,6 +7,8 @@ import {
   getTaskSessionRepositoryUser,
   loadSessions,
   saveSessions,
+  updateStoredSession,
+  deleteStoredSession,
 } from '../repositories/localTaskSessionRepository';
 
 // Serializa operações para evitar duas sessões simultâneas no dispositivo.
@@ -47,12 +49,13 @@ export const createTaskExecutionService = ({
         taskId,
         startedAt: now(),
       });
-      await save([...sessions, session], userId);
+      await save([session], userId, { started: true });
       return session;
     });
   };
 
   const pauseTask = (taskId) => {
+    const timestamp = now();
     const userId = getUser?.();
     return enqueue(async () => {
       const sessions = await load(userId);
@@ -61,26 +64,25 @@ export const createTaskExecutionService = ({
         throw new Error('A tarefa não tem uma sessão em execução.');
       }
 
-      const stopped = stopTaskSession(active, now());
-      await save(sessions.map((session) =>
-        session.id === active.id ? stopped : session
-      ), userId);
+      const stopped = closeAt(active, timestamp);
+      await save([stopped], userId, { pauseTaskId: taskId });
       return stopped;
     });
   };
 
-  // Termina a execução sem alterar o estado da tarefa.
-  // É seguro chamar quando a tarefa já está pausada ou não tem sessão aberta.
-  const finishTask = (taskId) => {
+  // Um ajuste do relógio não pode impedir o fecho da sessão.
+  const closeAt = (session, timestamp) => stopTaskSession(
+    session,
+    Date.parse(timestamp) < Date.parse(session.startedAt) ? session.startedAt : timestamp,
+  );
+
+  // Fechar a sessão e limpar a pausa numa única escrita local.
+  const finishTask = (taskId, timestamp = now()) => {
     const userId = getUser?.();
     return enqueue(async () => {
-      const sessions = await load(userId);
-      const active = findActive(sessions);
-      if (!active || active.taskId !== taskId) return null;
-      const finished = stopTaskSession(active, now());
-      await save(sessions.map((session) =>
-        session.id === active.id ? finished : session
-      ), userId);
+      const active = findActive(await load(userId));
+      const finished = active?.taskId === taskId ? closeAt(active, timestamp) : null;
+      await save(finished ? [finished] : [], userId, { finishTaskId: taskId });
       return finished;
     });
   };
@@ -136,3 +138,8 @@ export const getTrackedDurationMs = taskExecutionService.getTrackedDurationMs;
 
 export const getRecordedDurationMs = taskExecutionService.getRecordedDurationMs;
 export const getTaskSessions = taskExecutionService.getTaskSessions;
+
+export const updateTaskSession = (taskId, id, interval) =>
+  updateStoredSession(id, taskId, interval, new Date().toISOString());
+
+export const deleteTaskSession = (taskId, id) => deleteStoredSession(id, taskId);

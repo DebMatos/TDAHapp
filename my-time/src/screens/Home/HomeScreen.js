@@ -39,6 +39,8 @@ import TaskCardClean from '../../components/TaskCardClean';
 import Header from '../../components/Header';
 import TaskBanner from '../../components/TaskBanner';
 import ActiveTaskBar from '../../components/ActiveTaskBar';
+import StopTrackingModal from '../../components/modals/StopTrackingModal';
+import { useTaskSessions, useTrackingClock } from '../../hooks/useTaskSessions';
 import * as taskExecution from '../../services/taskExecutionService';
 import { syncTaskSessions } from '../../services/taskSessionSyncService';
 import CreateTaskModal from '../../components/modals/CreateTaskModal';
@@ -52,8 +54,7 @@ import {
   getTimelineDate,
   getCivilDateForTimelineSlot,
 } from '../../utils/timelineDate';
-import { roundTimestampToMinuteMs } from '../../domain/taskSessionModel';
-import { getChronometerDurationMs } from '../../utils/trackingChronometer';
+import { getTaskDurationMs } from '../../domain/taskSessionModel';
 import { getContextualTaskCountdowns } from '../../utils/taskCountdown';
 import { getHomeScreenStyles } from './HomeScreen.styles';
 import { getFloatingButtonStyles } from '../../theme/styles/buttons.styles';
@@ -304,7 +305,6 @@ export default function TimelineScreen() {
   const suppressTimelineCreateRef = useRef(false);
 
   const [detailsTask, setDetailsTask] = useState(null);
-  const [detailsTrackedDurationMs, setDetailsTrackedDurationMs] = useState(null);
 
 
   const [detailsMode, setDetailsMode] = useState('create');
@@ -321,82 +321,39 @@ export default function TimelineScreen() {
   const [ppm, setPpm] = useState(DEFAULT_PPM);
 
   const [tasks, setTasks] = useState([]);
-  const [trackedTaskId, setTrackedTaskId] = useState(null);
-  const [activeSession, setActiveSession] = useState(null);
-  const [trackedDurationMs, setTrackedDurationMs] = useState(0);
-  const [trackingSessions, setTrackingSessions] = useState([]);
+  const { snapshot: tracking, error: trackingError } = useTaskSessions();
   const [trackingBusy, setTrackingBusy] = useState(false);
-  const [trackingNow, setTrackingNow] = useState(Date.now());
-  const [trackingBaselineAt, setTrackingBaselineAt] = useState(Date.now());
-
-  // Tempo real das sessões, independentemente do horário planeado.
-  useEffect(() => {
-    const taskId = detailsTask?.id;
-    if (!taskId) {
-      setDetailsTrackedDurationMs(null);
-      return;
-    }
-    let current = true;
-    setDetailsTrackedDurationMs(null);
-    taskExecution.getRecordedDurationMs(taskId)
-      .then((milliseconds) => {
-        if (current) setDetailsTrackedDurationMs(milliseconds);
-      })
-      .catch((error) => {
-        console.warn('[Tracking] Falha ao carregar duração:', error);
-      });
-    return () => { current = false; };
-  }, [detailsTask?.id, activeSession?.id, trackingBusy]);
-
-
-  const refreshTracking = useCallback(async (preferredTaskId = null) => {
-    const active = await taskExecution.getActiveSession();
-    const taskId = active?.taskId ?? preferredTaskId;
-    const timestamp = new Date().toISOString();
-    const [duration, sessions] = taskId
-      ? await Promise.all([
-          taskExecution.getTrackedDurationMs(taskId, timestamp),
-          taskExecution.getTaskSessions(taskId),
-        ])
-      : [0, []];
-    setActiveSession(active);
-    setTrackedTaskId(taskId ?? null);
-    setTrackedDurationMs(duration);
-    setTrackingSessions(sessions);
-    setTrackingBaselineAt(Date.parse(timestamp));
-    setTrackingNow(Date.parse(timestamp));
-  }, []);
+  const trackingAction = useRef(false);
+  const [stoppedAt, setStoppedAt] = useState(null);
+  const [stopSummary, setStopSummary] = useState(null);
+  const trackingSessions = tracking?.sessions ?? [];
+  const activeSession = trackingSessions.find((session) => session.endedAt === null);
+  const trackedTaskId = activeSession?.taskId ?? tracking?.pausedTaskId;
+  const trackingNow = useTrackingClock(Boolean(activeSession) && stoppedAt === null);
+  const trackingTimestamp = new Date(stoppedAt ?? trackingNow).toISOString();
+  const trackedTask = tasks.find((task) => task.id === trackedTaskId) ?? null;
+  const chronometerDurationMs = getTaskDurationMs(trackingSessions, trackedTaskId, trackingTimestamp);
+  const detailsTrackedDurationMs = detailsTask && trackingSessions.some((session) => session.taskId === detailsTask.id)
+    ? getTaskDurationMs(trackingSessions, detailsTask.id, trackingTimestamp)
+    : null;
 
   useEffect(() => {
-    let mounted = true;
-    refreshTracking().catch((error) => {
-      console.warn('[Tracking] Falha ao recuperar sessão:', error);
-      if (mounted) setTaskError({
-        title: 'Não foi possível carregar o registo de tempo',
-        message: 'Os dados locais não foram apagados.',
-      });
+    if (!trackingError) return;
+    console.warn('[Tracking] Falha ao recuperar sessão:', trackingError);
+    setTaskError({
+      title: 'Não foi possível carregar o registo de tempo',
+      message: 'Os dados locais não foram apagados.',
     });
-    syncTaskSessions().then(() => {
-      if (mounted) return refreshTracking();
-    }).catch((error) => {
-      console.warn('[Sessions] Não foi possível recuperar sessões remotas:', error);
-    });
-    return () => { mounted = false; };
-  }, [refreshTracking]);
-
-  useEffect(() => {
-    if (!activeSession) return;
-    const interval = setInterval(() => setTrackingNow(Date.now()), 1000);
-    return () => clearInterval(interval);
-  }, [activeSession]);
+  }, [trackingError]);
 
   const handleTrackingAction = async (taskId, action) => {
-    if (trackingBusy) return;
+    if (trackingAction.current) return;
     // O estado da tarefa vem da lista atual, não do snapshot antigo dos detalhes.
     if (action !== 'pause' && tasks.find((task) => task.id === taskId)?.status === 'completed') {
       Alert.alert('Tarefa concluída', 'Reabre a tarefa antes de iniciares um novo registo.');
       return;
     }
+    trackingAction.current = true;
     setTrackingBusy(true);
     try {
       if (action === 'pause') {
@@ -404,7 +361,6 @@ export default function TimelineScreen() {
       } else {
         await taskExecution.startTask(taskId);
       }
-      await refreshTracking(taskId);
       // O registo local já está confirmado; falhas de rede não bloqueiam o controlo.
       syncTaskSessions().catch((error) => {
         console.warn('[Sessions] Envio pendente:', error);
@@ -412,48 +368,35 @@ export default function TimelineScreen() {
     } catch (error) {
       Alert.alert('Registo de tempo', error.message ?? 'Não foi possível guardar a sessão.');
     } finally {
+      trackingAction.current = false;
       setTrackingBusy(false);
     }
   };
 
-  // Terminar a execução fecha a sessão ativa (se existir) e retira a barra.
-  // O histórico de tempo mantém-se na persistência local.
-  const finishTrackingForTask = async (taskId) => {
-    await taskExecution.finishTask(taskId);
-    if (trackedTaskId === taskId) {
-      await refreshTracking();
-    }
+  const finishTrackingForTask = async (taskId, timestamp) => {
+    await taskExecution.finishTask(taskId, timestamp);
     syncTaskSessions().catch((error) => {
       console.warn('[Sessions] Fecho pendente de sincronização:', error);
     });
   };
 
-  const handleFinishTracking = async (taskId) => {
-    if (trackingBusy) return;
+  const handleFinishTracking = async () => {
+    if (!trackedTask || trackingAction.current) return;
+    const timestamp = Date.now();
+    trackingAction.current = true;
+    setStoppedAt(timestamp);
     setTrackingBusy(true);
     try {
-      await finishTrackingForTask(taskId);
+      await finishTrackingForTask(trackedTask.id, new Date(timestamp).toISOString());
+      setStopSummary(trackedTask);
     } catch (error) {
       Alert.alert('Registo de tempo', error.message ?? 'Não foi possível terminar o registo.');
     } finally {
+      trackingAction.current = false;
       setTrackingBusy(false);
+      setStoppedAt(null);
     }
   };
-
-  const trackedTask = tasks.find((task) => task.id === trackedTaskId) ?? null;
-  const liveDurationMs = activeSession
-    ? trackedDurationMs + Math.max(
-        0,
-        roundTimestampToMinuteMs(new Date(trackingNow).toISOString()) -
-          roundTimestampToMinuteMs(new Date(trackingBaselineAt).toISOString()),
-      )
-    : trackedDurationMs;
-  const chronometerDurationMs = getChronometerDurationMs(
-    trackingSessions,
-    trackedTaskId,
-    new Date(trackingNow).toISOString(),
-  );
-
 
   const visibleTasks = useMemo(() => {
     const todayKey = getDateKey(new Date());
@@ -1012,9 +955,7 @@ export default function TimelineScreen() {
         } : undefined}
         isTracking={activeSession?.taskId === detailsTask?.id}
         trackingBusy={trackingBusy}
-        trackedDurationMs={activeSession?.taskId === detailsTask?.id
-          ? liveDurationMs
-          : detailsTrackedDurationMs}
+        trackedDurationMs={detailsTrackedDurationMs}
         onDelete={
           detailsMode === 'edit'
             ? async () => {
@@ -1276,17 +1217,26 @@ export default function TimelineScreen() {
 
       <ActiveTaskBar
         task={trackedTask}
-        running={Boolean(activeSession)}
+        running={Boolean(activeSession) && stoppedAt === null}
         durationMs={chronometerDurationMs}
         busy={trackingBusy}
         onToggle={() => handleTrackingAction(trackedTaskId, activeSession ? 'pause' : 'start')}
-        onFinish={() => handleFinishTracking(trackedTaskId)}
+        onFinish={handleFinishTracking}
         onPress={() => {
           setDetailsMode('edit');
           setDetailsFromQuick(false);
           setDetailsTask(trackedTask);
         }}
       />
+
+      {stopSummary && (
+        <StopTrackingModal
+          task={tasks.find((task) => task.id === stopSummary.id) ?? stopSummary}
+          sessions={trackingSessions}
+          onClose={() => setStopSummary(null)}
+          onConfirm={(changes) => taskService.updateTask(stopSummary.id, changes)}
+        />
+      )}
 
       {/* QUICK CREATE */}
 

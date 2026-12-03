@@ -1,10 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeContext';
-import { getTaskSessions } from '../services/taskExecutionService';
+import { deleteTaskSession } from '../services/taskExecutionService';
+import { syncTaskSessions } from '../services/taskSessionSyncService';
+import { useTaskSessions, useTrackingClock } from '../hooks/useTaskSessions';
+import SessionIntervalEditor from '../components/SessionIntervalEditor';
 import {
   buildTaskSessionHistory,
   formatTrackingMinutes,
@@ -16,33 +19,38 @@ export default function TaskSessionHistoryScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const task = route.params?.task;
-  const [sessions, setSessions] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [now, setNow] = useState(() => new Date().toISOString());
+  const { snapshot, error } = useTaskSessions();
+  const sessions = snapshot?.sessions ?? [];
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(null);
+  const deleteInProgress = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setFailed(false);
-    getTaskSessions(task?.id)
-      .then((items) => { if (active) setSessions(items); })
-      .catch(() => { if (active) setFailed(true); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [task?.id]);
-
-  const hasActiveSession = sessions.some((session) => session.endedAt === null);
-  useEffect(() => {
-    if (!hasActiveSession) return undefined;
-    const timer = setInterval(() => setNow(new Date().toISOString()), 1000);
-    return () => clearInterval(timer);
-  }, [hasActiveSession]);
-
+  const hasActiveSession = sessions.some((session) => session.taskId === task?.id && session.endedAt === null);
+  const now = useTrackingClock(hasActiveSession);
   const history = useMemo(
-    () => buildTaskSessionHistory(sessions, task?.id, now),
+    () => buildTaskSessionHistory(sessions, task?.id, new Date(now).toISOString()),
     [sessions, task?.id, now],
   );
+
+  const remove = async (id) => {
+    if (deleteInProgress.current) return;
+    deleteInProgress.current = true;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await deleteTaskSession(task.id, id);
+      setDeleting(null);
+      syncTaskSessions().catch((failure) => console.warn('[Sessions] Eliminação pendente:', failure));
+    } catch (failure) {
+      setActionError(failure.message || 'Não foi possível apagar a sessão.');
+    } finally {
+      deleteInProgress.current = false;
+      setBusy(false);
+    }
+  };
+
   const estimatedMinutes = Number(task?.durationMinutes) || 0;
   const comparison = task?.status === 'completed'
     ? getTrackingComparisonLabel(history.totalMinutes, estimatedMinutes)
@@ -63,7 +71,7 @@ export default function TaskSessionHistoryScreen({ navigation, route }) {
         <View style={styles.backButton} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.taskTitle}>{task?.title || 'Tarefa'}</Text>
         <Text style={styles.estimated}>Previsto: {formatTrackingMinutes(estimatedMinutes)}</Text>
 
@@ -74,15 +82,17 @@ export default function TaskSessionHistoryScreen({ navigation, route }) {
 
         <View style={styles.divider} />
 
-        {loading ? (
+        {actionError && <Text accessibilityLiveRegion="polite" style={styles.stateText}>{actionError}</Text>}
+
+        {error ? (
+          <Text accessibilityLiveRegion="polite" style={styles.stateText}>
+            Não foi possível carregar o histórico local.
+          </Text>
+        ) : !snapshot ? (
           <View style={styles.centerState}>
             <ActivityIndicator color={colors.action} />
             <Text style={styles.stateText}>A carregar sessões…</Text>
           </View>
-        ) : failed ? (
-          <Text accessibilityLiveRegion="polite" style={styles.stateText}>
-            Não foi possível carregar o histórico local. Os registos não foram alterados.
-          </Text>
         ) : history.groups.length === 0 ? (
           <Text style={styles.stateText}>Ainda não há sessões registadas para esta tarefa.</Text>
         ) : (
@@ -90,13 +100,62 @@ export default function TaskSessionHistoryScreen({ navigation, route }) {
             <View key={group.key} style={styles.group}>
               <Text style={styles.dateTitle}>{group.label}</Text>
               {group.sessions.map((session) => (
-                <View key={session.id} style={styles.sessionRow}>
-                  <Text style={styles.sessionTime}>
-                    {session.startLabel} → {session.endLabel}
-                  </Text>
-                  <Text style={styles.sessionDuration}>
-                    {formatTrackingMinutes(session.durationMinutes)}
-                  </Text>
+                <View key={session.id}>
+                  <View style={styles.sessionRow}>
+                    <Text style={styles.sessionTime}>{session.startLabel} → {session.endLabel}</Text>
+                    <Text style={styles.sessionDuration}>
+                      {formatTrackingMinutes(session.durationMinutes)}
+                    </Text>
+                    {session.endedAt !== null && (
+                      <View style={styles.rowActions}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Editar sessão de ${session.startLabel} a ${session.endLabel}`}
+                          disabled={busy}
+                          onPress={() => {
+                            setActionError(null);
+                            setDeleting(null);
+                            setEditing(session.id);
+                          }}
+                          style={styles.iconButton}
+                        >
+                          <Ionicons name="pencil-outline" size={18} color={colors.action} />
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Apagar sessão de ${session.startLabel} a ${session.endLabel}`}
+                          disabled={busy}
+                          onPress={() => {
+                            setActionError(null);
+                            setEditing(null);
+                            setDeleting(session.id);
+                          }}
+                          style={styles.iconButton}
+                        >
+                          <Ionicons name="trash-outline" size={18} color={colors.textSecondary} />
+                        </Pressable>
+                      </View>
+                    )}
+                  </View>
+                  {editing === session.id && (
+                    <SessionIntervalEditor session={session} onClose={() => setEditing(null)} onBusyChange={setBusy} />
+                  )}
+                  {deleting === session.id && (
+                    <View>
+                      <Text style={styles.stateText}>Apagar este registo de tempo?</Text>
+                      <View style={styles.confirmActions}>
+                        <Pressable accessibilityRole="button" disabled={busy} onPress={() => {
+                          setDeleting(null);
+                          setActionError(null);
+                        }} style={styles.textButton}>
+                          <Text style={styles.stateText}>Cancelar</Text>
+                        </Pressable>
+                        <Pressable accessibilityRole="button" disabled={busy} onPress={() => remove(session.id)} style={styles.textButton}>
+                          <Text style={styles.deleteLabel}>{busy ? 'A apagar…' : 'Apagar registo'}</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
                 </View>
               ))}
             </View>
@@ -123,8 +182,13 @@ const createStyles = (colors) => StyleSheet.create({
   stateText: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
   group: { marginBottom: 24 },
   dateTitle: { color: colors.text, fontSize: 15, fontWeight: '700', marginBottom: 12 },
-  sessionRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  sessionRow: { minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   sessionTime: { flex: 1, color: colors.textSecondary, fontSize: 14, lineHeight: 20, fontVariant: ['tabular-nums'] },
   sessionDuration: { color: colors.textSecondary, fontSize: 14, lineHeight: 20, fontWeight: '600', fontVariant: ['tabular-nums'], textAlign: 'right' },
+  rowActions: { flexDirection: 'row' },
+  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 16 },
+  textButton: { minHeight: 44, justifyContent: 'center' },
+  deleteLabel: { color: colors.action, fontWeight: '700' },
   pressed: { opacity: 0.7 },
 });

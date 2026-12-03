@@ -10,9 +10,8 @@ const historySource = fs.readFileSync(new URL('../src/utils/taskSessionHistory.j
 const history = new Function(
   'getSessionDurationMs',
   'getTaskDurationMs',
-  'roundTimestampToMinuteMs',
-  `${historySource}; return { buildTaskSessionHistory, formatTrackingMinutes, getTrackingComparisonLabel };`,
-)(model.getSessionDurationMs, model.getTaskDurationMs, model.roundTimestampToMinuteMs);
+  `${historySource}; return { buildTaskSessionHistory, formatTrackingMinutes, getTrackingComparisonLabel, formatSessionTimestampInput, parseSessionTimestampInput, getPlannedDurationMinutes };`,
+)(model.getSessionDurationMs, model.getTaskDurationMs);
 
 test('history deduplicates sessions and includes a running session in the dynamic total', () => {
   const sessions = [
@@ -31,13 +30,13 @@ test('history deduplicates sessions and includes a running session in the dynami
 });
 
 test('duration and completed comparison use natural Portuguese copy', () => {
-  assert.equal(history.formatTrackingMinutes(80), '1 h 20 min');
+  assert.equal(history.formatTrackingMinutes(80), '1h 20min');
   assert.equal(history.getTrackingComparisonLabel(28, 80), '52 min abaixo do previsto');
   assert.equal(history.getTrackingComparisonLabel(95, 80), '15 min acima do previsto');
   assert.equal(history.getTrackingComparisonLabel(80, 80), 'Dentro do previsto');
 });
 
-test('visible times and duration use the same rounded endpoints', () => {
+test('visible start, end and duration use the same unrounded endpoints', () => {
   const result = history.buildTaskSessionHistory([{
     id: 'rounded',
     taskId: 't1',
@@ -45,9 +44,26 @@ test('visible times and duration use the same rounded endpoints', () => {
     endedAt: '2026-11-19T22:03:40.000Z',
   }], 't1');
   const session = result.groups[0].sessions[0];
-  assert.equal(session.startLabel, '21:54');
-  assert.equal(session.endLabel, '22:04');
-  assert.equal(session.durationMinutes, 10);
-  assert.equal(result.totalMinutes, 10);
+  assert.equal(session.startLabel, '21:54:20');
+  assert.equal(session.endLabel, '22:03:40');
+  assert.equal(session.durationMinutes, 560 / 60);
+  assert.equal(result.totalMinutes, 560 / 60);
   assert.equal(result.groups[0].label, '19 de novembro');
+});
+
+test('timestamp input preserves existing milliseconds and rejects invalid civil dates', () => {
+  const original = '2026-11-19T21:54:20.123Z';
+  const display = history.formatSessionTimestampInput(original);
+  assert.equal(history.parseSessionTimestampInput(display, original), original);
+  assert.equal(history.parseSessionTimestampInput(display.slice(0, -2) + '45', original), '2026-11-19T21:54:45.000Z');
+  assert.throws(() => history.parseSessionTimestampInput('2026-02-31 13:15', original), /válidas/);
+  assert.throws(() => history.parseSessionTimestampInput('2026-11-19 24:00', original), /válidas/);
+});
+
+test('the comparison has the same precision as the recorded time and planning rounds only the total', () => {
+  assert.equal(history.getTrackingComparisonLabel(119_999 / 60_000, 2), '1s abaixo do previsto');
+  assert.equal(history.getTrackingComparisonLabel(120_001 / 60_000, 2), 'Dentro do previsto');
+  assert.equal(history.getPlannedDurationMinutes(0), null);
+  assert.equal(history.getPlannedDurationMinutes(20_000), 1);
+  assert.equal(history.getPlannedDurationMinutes(244 * 60_000 + 43_000), 245);
 });

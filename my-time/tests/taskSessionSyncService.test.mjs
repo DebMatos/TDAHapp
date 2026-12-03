@@ -6,7 +6,7 @@ const source = fs.readFileSync(new URL('../src/services/taskSessionSyncService.j
   .replace(/import\s+[\s\S]*?\sfrom\s*['"][^'"]+['"];?/g, '').replaceAll('export const ', 'const ');
 const flush = () => new Promise(setImmediate);
 
-const setup = (loadRemoteSessions) => {
+const setup = (loadRemoteSessions, overrides = {}) => {
   let identity = { userId: 'a', revision: 1 };
   const written = [];
   const dependencies = {
@@ -14,10 +14,11 @@ const setup = (loadRemoteSessions) => {
     loadRemoteSessions,
     classifyTaskSyncError: error => ({ category: error.code === 'SESSION_REFRESH_TRANSIENT' ? 'transient' : 'unknown' }),
     claimSessionOwner: async () => {},
-    loadSessionSyncState: async () => ({ sessions: [{ id: 's' }], pendingIds: ['s'] }),
+    loadSessionSyncState: async () => ({ sessions: [{ id: 's' }], pendingIds: ['s'], pendingDeletes: [] }),
     mergeRemoteSessions: async (_, userId) => written.push(['merge', userId]),
     upsertRemoteSession: async userId => written.push(['send', userId]),
     confirmSyncedSession: async (_, userId) => written.push(['confirm', userId]),
+    ...overrides,
   };
   const api = new Function(...Object.keys(dependencies),
     `${source}\nreturn { syncTaskSessions, setTaskSessionSyncOnline };`,
@@ -57,4 +58,43 @@ test('session sync ignores a delayed response from the previous account', async 
   release([{ id: 'old-session' }]);
   await assert.rejects(old, /Sessão de utilizador alterada/);
   assert.deepEqual(api.written, [['merge', 'b'], ['send', 'b'], ['confirm', 'b']]);
+});
+
+test('reconnection sends pending edits and deletions, and retries an unconfirmed delete', async () => {
+  const calls = [];
+  const edit = { id: 'edited', startedAt: '2026-11-20T10:00:00Z', endedAt: '2026-11-20T10:15:00Z' };
+  let failDelete = true;
+  let pendingIds = ['edited'];
+  let pendingDeletes = ['deleted'];
+  const api = setup(async () => [], {
+    loadSessionSyncState: async () => ({ sessions: [edit], pendingIds, pendingDeletes }),
+    upsertRemoteSession: async (account, session) => { calls.push(['upsert', account, session]); },
+    confirmSyncedSession: async () => { pendingIds = []; },
+    deleteRemoteSession: async (account, id) => {
+      calls.push(['delete', account, id]);
+      if (failDelete) throw new Error('Rede indisponível');
+    },
+    confirmDeletedSession: async (_, account) => {
+      calls.push(['confirm delete', account]);
+      pendingDeletes = [];
+    },
+  });
+  api.setTaskSessionSyncOnline(false);
+  await api.syncTaskSessions();
+  assert.deepEqual(calls, []);
+
+  api.setTaskSessionSyncOnline(true);
+  await assert.rejects(api.syncTaskSessions(), /Rede indisponível/);
+  assert.deepEqual(pendingDeletes, ['deleted']);
+  await flush();
+
+  failDelete = false;
+  await api.syncTaskSessions();
+  assert.deepEqual(calls, [
+    ['upsert', 'a', edit],
+    ['delete', 'a', 'deleted'],
+    ['delete', 'a', 'deleted'],
+    ['confirm delete', 'a'],
+  ]);
+  assert.deepEqual(pendingDeletes, []);
 });

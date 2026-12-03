@@ -15,7 +15,7 @@ const context = vm.createContext({ Date, Error, TypeError, RangeError, JSON, Asy
 vm.runInContext(modelSource.replaceAll('export const ', 'const ') +
   '\nglobalThis.normalizeTaskSession = normalizeTaskSession;', context);
 vm.runInContext(repoSource.replace(/^import .*;\s*$/gm, '').replaceAll('export const ', 'const ') +
-  '\nglobalThis.api = { loadSessions, saveSessions, setTaskSessionRepositoryUser, claimSessionOwner, loadSessionSyncState, confirmSyncedSession, mergeRemoteSessions, TASK_SESSION_STORAGE_INFO };', context);
+  '\nglobalThis.api = { loadSessions, saveSessions, setTaskSessionRepositoryUser, claimSessionOwner, loadSessionSyncState, confirmSyncedSession, confirmDeletedSession, mergeRemoteSessions, updateStoredSession, deleteStoredSession, TASK_SESSION_STORAGE_INFO };', context);
 const api = context.api;
 const open = { id: 's1', taskId: 't1', startedAt: '2026-11-15T14:00:00Z', endedAt: null };
 const closed = { ...open, startedAt: '2026-11-15T14:00:00.000Z', endedAt: '2026-11-15T14:20:00Z' };
@@ -82,4 +82,79 @@ test('bloqueia associação de sessões a outra conta', async () => {
   await api.claimSessionOwner('user1');
   await assert.rejects(api.claimSessionOwner('user2'), /outra conta/);
   assert.equal((await api.loadSessions()).length, 1);
+});
+
+test('permite editar sessões terminadas sem alterar o planeamento e protege a correção pendente', async () => {
+  stored.clear();
+  selectUser1();
+  await api.saveSessions([closed, {
+    ...open, id: 's2', startedAt: '2026-11-15T14:30:00Z', endedAt: '2026-11-15T14:40:00Z',
+  }]);
+  const original = (await api.loadSessions())[0];
+  const now = '2026-11-15T14:55:00Z';
+  await assert.rejects(api.updateStoredSession('s1', 't1', {
+    ...original, endedAt: '2026-11-15T14:00:00Z',
+  }, now), /posterior/);
+  await assert.rejects(api.updateStoredSession('s1', 't1', {
+    ...original, endedAt: '2026-11-15T16:00:00Z',
+  }, now), /futuro/);
+  await assert.rejects(api.updateStoredSession('s1', 't1', {
+    ...original, endedAt: '2026-11-15T14:31:00Z',
+  }, now), /sobrepõe-se/);
+  await assert.rejects(api.updateStoredSession('s1', 'outra', original, now), /disponível/);
+  await api.updateStoredSession('s1', 't1', {
+    ...original, endedAt: '2026-11-15T14:30:00Z',
+  }, now);
+  await api.confirmSyncedSession(original);
+  await api.mergeRemoteSessions([original]);
+  const state = await api.loadSessionSyncState();
+  assert.equal(state.sessions[0].endedAt, '2026-11-15T14:30:00.000Z');
+  assert.equal(state.pendingIds.includes('s1'), true);
+});
+
+test('Stop durante uma pausa recuperada conserva as sessões e limpa a pausa', async () => {
+  stored.clear();
+  selectUser1();
+  await api.saveSessions([open]);
+  await api.saveSessions([closed], 'user1', { pauseTaskId: 't1' });
+  assert.equal((await api.loadSessionSyncState()).pausedTaskId, 't1');
+  await api.saveSessions([], 'user1', { finishTaskId: 'outra' });
+  assert.equal((await api.loadSessionSyncState()).pausedTaskId, 't1');
+  await api.saveSessions([], 'user1', { finishTaskId: 't1' });
+  const state = await api.loadSessionSyncState();
+  assert.equal(state.pausedTaskId, null);
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.sessions[0].endedAt, '2026-11-15T14:20:00.000Z');
+});
+
+test('uma eliminação offline persiste, vence a leitura antiga e é removida da fila após confirmação', async () => {
+  stored.clear();
+  selectUser1();
+  await api.saveSessions([open]);
+  await assert.rejects(api.deleteStoredSession('s1', 't1'), /em curso/);
+  await api.saveSessions([closed], 'user1', { pauseTaskId: 't1' });
+  const original = (await api.loadSessions())[0];
+  await api.deleteStoredSession('s1', 't1');
+  await api.confirmSyncedSession(original);
+  await api.mergeRemoteSessions([original]);
+  const state = await api.loadSessionSyncState();
+  assert.equal(state.sessions.length, 0);
+  assert.equal(state.pendingIds.length, 0);
+  assert.equal(state.pausedTaskId, null);
+  assert.equal(state.pendingDeletes[0], 's1');
+  await api.confirmDeletedSession('s1');
+  assert.equal((await api.loadSessionSyncState()).pendingDeletes.length, 0);
+});
+
+test('uma leitura completa aplica alterações de outro dispositivo e conserva registos locais pendentes', async () => {
+  stored.clear();
+  selectUser1();
+  const updated = { ...closed, id: 'updated' };
+  const removed = { ...closed, id: 'removed' };
+  await api.mergeRemoteSessions([updated, removed]);
+  await api.saveSessions([{ ...closed, id: 'local' }]);
+  await api.mergeRemoteSessions([{ ...updated, endedAt: '2026-11-15T14:30:00Z' }]);
+  const state = await api.loadSessionSyncState();
+  assert.deepEqual(Array.from(state.sessions, ({ id }) => id), ['updated', 'local']);
+  assert.equal(state.sessions[0].endedAt, '2026-11-15T14:30:00.000Z');
 });

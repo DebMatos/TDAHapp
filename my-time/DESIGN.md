@@ -40,11 +40,12 @@ The native splash follows the device theme before JavaScript starts: light mode
 uses the warm-stone canvas with the bee, while dark mode uses the dark canvas
 with the firefly. Both variants retain the same centered scale and geometry.
 
-The active tracking panel shows a timestamp-derived `MM:SS` chronometer, keeping
-total minutes beyond one hour. It recalculates from stored session boundaries and
-the current instant on every tick; pausing therefore freezes at the persisted end
-timestamp and resuming adds the new live interval. Historical totals and planned
-durations retain their minute-only presentation and rounded calculation.
+The tracking panel recalculates from session boundaries and the current instant.
+Pausing freezes at the stored end timestamp and resuming adds a new interval.
+The counter displays seconds and switches to an hours-and-minutes label at one
+hour. Details, history and Stop use the same sum of active intervals. Stop
+persists the measured time before presenting the task options in a compact
+sheet. Changing the planned duration requires an explicit selection.
 
 ## Typography
 

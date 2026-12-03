@@ -14,9 +14,6 @@ const parseTimestamp = (value, field) => {
   return timestamp;
 };
 
-export const roundTimestampToMinuteMs = (value, field = 'timestamp') =>
-  Math.round(parseTimestamp(value, field) / 60000) * 60000;
-
 export const normalizeTaskSession = (session) => {
   if (!session || typeof session !== 'object') {
     throw new TypeError('Sessão inválida.');
@@ -61,10 +58,10 @@ export const stopTaskSession = (session, endedAt = new Date().toISOString()) => 
 
 export const getSessionDurationMs = (session, now = new Date().toISOString()) => {
   const current = normalizeTaskSession(session);
-  const start = roundTimestampToMinuteMs(current.startedAt, 'startedAt');
+  const start = Date.parse(current.startedAt);
   const end = current.endedAt === null
-    ? roundTimestampToMinuteMs(now, 'now')
-    : roundTimestampToMinuteMs(current.endedAt, 'endedAt');
+    ? parseTimestamp(now, 'now')
+    : Date.parse(current.endedAt);
 
   return Math.max(0, end - start);
 };
@@ -77,4 +74,25 @@ export const getTaskDurationMs = (sessions, taskId, now = new Date().toISOString
   return sessions
     .filter((session) => session.taskId === taskId)
     .reduce((total, session) => total + getSessionDurationMs(session, now), 0);
+};
+
+export const correctTaskSession = (session, interval, sessions, now) => {
+  const start = parseTimestamp(interval.startedAt, 'Início');
+  const end = parseTimestamp(interval.endedAt, 'Fim');
+  if (end <= start) throw new RangeError('O fim tem de ser posterior ao início.');
+  const corrected = normalizeTaskSession({
+    ...session,
+    startedAt: interval.startedAt,
+    endedAt: interval.endedAt,
+  });
+  if (end > parseTimestamp(now, 'now')) {
+    throw new RangeError('O fim da sessão não pode ser no futuro.');
+  }
+  const overlaps = sessions.some((other) =>
+    other.id !== session.id && other.taskId === session.taskId &&
+    Date.parse(other.startedAt) < end &&
+    (other.endedAt === null || (Date.parse(other.endedAt) > start && other.endedAt !== other.startedAt))
+  );
+  if (overlaps) throw new RangeError('O intervalo sobrepõe-se a outra sessão desta tarefa.');
+  return corrected;
 };
