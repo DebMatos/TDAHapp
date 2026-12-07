@@ -23,7 +23,12 @@ const build = () => {
   let id = 0;
   const service = factory({
     load: async () => saved.map(x => ({ ...x })),
-    save: async (sessions) => { saved = sessions.map(x => ({ ...x })); return saved; },
+    save: async (sessions) => {
+      const byId = new Map(saved.map(session => [session.id, session]));
+      for (const session of sessions) byId.set(session.id, { ...session });
+      saved = [...byId.values()];
+      return saved;
+    },
     now: () => timestamp,
     makeId: () => `s-${++id}`,
   });
@@ -109,4 +114,33 @@ test('terminar uma tarefa não interrompe a execução de outra', async () => {
   assert.equal(await service.finishTask('t1'), null);
   assert.equal((await service.getActiveSession()).taskId, 't2');
   assert.equal(getSaved()[0].endedAt, null);
+});
+
+test('acumula várias retomas e recupera uma sessão ativa após reinício', async () => {
+  const { service, setNow, getSaved } = build();
+  await service.startTask('t1');
+  setNow('2026-11-15T14:00:20Z');
+  await service.pauseTask('t1');
+  setNow('2026-11-15T14:20:00Z');
+  await service.resumeTask('t1');
+  setNow('2026-11-15T14:20:22Z');
+  await service.pauseTask('t1');
+  setNow('2026-11-15T15:00:00Z');
+  await service.resumeTask('t1');
+
+  const restarted = factory({ load: async () => getSaved(), now: () => '2026-11-15T19:04:01Z' });
+  assert.equal((await restarted.getActiveSession()).id, 's-3');
+  assert.equal(await restarted.getRecordedDurationMs('t1'), (244 * 60 + 43) * 1000);
+});
+
+test('Stop usa o instante do toque e repetir o fecho não cria sessões', async () => {
+  const { service, setNow, getSaved } = build();
+  await service.startTask('t1');
+  setNow('2026-11-15T14:00:25Z');
+  const stop = service.finishTask('t1');
+  setNow('2026-11-15T18:00:00Z');
+  await stop;
+  await service.finishTask('t1');
+  assert.equal(await service.getTrackedDurationMs('t1'), 25_000);
+  assert.equal(getSaved().length, 1);
 });

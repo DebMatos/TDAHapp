@@ -14,9 +14,6 @@ const parseTimestamp = (value, field) => {
   return timestamp;
 };
 
-export const roundTimestampToMinuteMs = (value, field = 'timestamp') =>
-  Math.round(parseTimestamp(value, field) / 60000) * 60000;
-
 export const normalizeTaskSession = (session) => {
   if (!session || typeof session !== 'object') {
     throw new TypeError('Sessão inválida.');
@@ -40,53 +37,12 @@ export const normalizeTaskSession = (session) => {
     }
   }
 
-  const deletedAt = session.deletedAt ?? null;
-  if (deletedAt !== null) parseTimestamp(deletedAt, 'deletedAt');
-
   return {
     id: session.id,
     taskId: session.taskId,
     startedAt: new Date(startedAtMs).toISOString(),
     endedAt: endedAt === null ? null : new Date(Date.parse(endedAt)).toISOString(),
-    // Apagar é uma marca, para que a remoção chegue aos outros dispositivos.
-    deletedAt: deletedAt === null ? null : new Date(Date.parse(deletedAt)).toISOString(),
   };
-};
-
-export const isSessionDeleted = (session) => Boolean(session?.deletedAt);
-export const visibleSessions = (sessions) => sessions.filter((session) => !isSessionDeleted(session));
-
-// Corrige o início e o fim de uma sessão já terminada.
-export const editTaskSessionTimes = (session, { startedAt, endedAt }, now = new Date().toISOString()) => {
-  const current = normalizeTaskSession(session);
-  if (current.deletedAt !== null) throw new Error('A sessão foi apagada.');
-  if (current.endedAt === null) throw new Error('Termina a sessão antes de a corrigires.');
-  const next = normalizeTaskSession({ ...current, startedAt, endedAt });
-  if (Date.parse(next.endedAt) > parseTimestamp(now, 'now')) {
-    throw new RangeError('O fim não pode ser no futuro.');
-  }
-  if (next.endedAt === next.startedAt) {
-    throw new RangeError('A sessão tem de durar pelo menos um minuto.');
-  }
-  return next;
-};
-
-export const deleteTaskSession = (session, deletedAt = new Date().toISOString()) => {
-  const current = normalizeTaskSession(session);
-  if (current.endedAt === null) throw new Error('Termina a sessão antes de a apagares.');
-  return normalizeTaskSession({ ...current, deletedAt });
-};
-
-// Duas sessões não podem ocupar o mesmo tempo, mesmo em tarefas diferentes.
-export const findOverlappingSession = (sessions, candidate, now = new Date().toISOString()) => {
-  const start = Date.parse(candidate.startedAt);
-  const end = candidate.endedAt === null ? parseTimestamp(now, 'now') : Date.parse(candidate.endedAt);
-  return visibleSessions(sessions).find((other) => {
-    if (other.id === candidate.id) return false;
-    const otherStart = Date.parse(other.startedAt);
-    const otherEnd = other.endedAt === null ? parseTimestamp(now, 'now') : Date.parse(other.endedAt);
-    return start < otherEnd && otherStart < end;
-  }) ?? null;
 };
 
 export const createTaskSession = ({ id, taskId, startedAt = new Date().toISOString() }) =>
@@ -102,11 +58,10 @@ export const stopTaskSession = (session, endedAt = new Date().toISOString()) => 
 
 export const getSessionDurationMs = (session, now = new Date().toISOString()) => {
   const current = normalizeTaskSession(session);
-  if (current.deletedAt !== null) return 0;
-  const start = parseTimestamp(current.startedAt, 'startedAt');
+  const start = Date.parse(current.startedAt);
   const end = current.endedAt === null
     ? parseTimestamp(now, 'now')
-    : parseTimestamp(current.endedAt, 'endedAt');
+    : Date.parse(current.endedAt);
 
   return Math.max(0, end - start);
 };
@@ -117,6 +72,27 @@ export const getTaskDurationMs = (sessions, taskId, now = new Date().toISOString
   }
 
   return sessions
-    .filter((session) => session.taskId === taskId && !isSessionDeleted(session))
+    .filter((session) => session.taskId === taskId)
     .reduce((total, session) => total + getSessionDurationMs(session, now), 0);
+};
+
+export const correctTaskSession = (session, interval, sessions, now) => {
+  const start = parseTimestamp(interval.startedAt, 'Início');
+  const end = parseTimestamp(interval.endedAt, 'Fim');
+  if (end <= start) throw new RangeError('O fim tem de ser posterior ao início.');
+  const corrected = normalizeTaskSession({
+    ...session,
+    startedAt: interval.startedAt,
+    endedAt: interval.endedAt,
+  });
+  if (end > parseTimestamp(now, 'now')) {
+    throw new RangeError('O fim da sessão não pode ser no futuro.');
+  }
+  const overlaps = sessions.some((other) =>
+    other.id !== session.id && other.taskId === session.taskId &&
+    Date.parse(other.startedAt) < end &&
+    (other.endedAt === null || (Date.parse(other.endedAt) > start && other.endedAt !== other.startedAt))
+  );
+  if (overlaps) throw new RangeError('O intervalo sobrepõe-se a outra sessão desta tarefa.');
+  return corrected;
 };
